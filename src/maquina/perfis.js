@@ -32,9 +32,9 @@ const p2s = {
 
 // Mega S com o porta-caneta de troca automática (hardware/pen_holder v4, branch hardware-pen-holder): 4 vagas na base, ímãs,
 // doca D2 (munhões do suporte descem num trilho em "U" de postes de 40 mm). A caneta fica na frente do cabeçote ou do lado direito.
-// ponytail: tudo ESTIMATIVA do modelo 3D, nada medido. Medir na máquina (cabeça à mão) antes do 1º uso e testar sem papel.
+// ponytail: só `bico` foi medido (v5.1, suporte na frente); o resto é ESTIMATIVA do modelo 3D. Medir na máquina (cabeça à mão) antes do 1º uso e testar sem papel.
 const PORTA = {
-  bico: 41.5,      // eixo da caneta até o bico: Y_CAB + CABECA_D / 2 = 16,35 + 25,15 (MEDIR)
+  bico: 70,        // eixo da caneta até o bico: medido numa plotagem real em 2026-11-28 (com 41,5 do modelo v4, tudo caiu ~28 mm para a frente; ±5 mm)
   vagas: [-65.4, -21.8, 21.8, 65.4], // XS: vagas a partir do centro da base (PASSO 43,6)
   pousada: 8.5,    // eixo da caneta pousada, fora da mesa, até a borda onde a base prende (BY0 + 5 = 3,5 + 5)
   livre: 16,       // da mesma borda até onde a caneta ativa escreve sem bater nas pousadas (3 na mesa + 10 da cunha + 3 de folga)
