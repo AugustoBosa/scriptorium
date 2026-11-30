@@ -17,6 +17,7 @@ import * as pTexto from './texto.js';
 import * as pExportar from './exportar.js';
 import { criar as criarGrimorio } from './grimorio.js';
 import { criar as criarSimbolos } from './simbolos.js';
+import { criar as criarImagem } from './imagem.js';
 import * as pMat from './materiais.js';
 import { montar as montarMesa, desenharMesa, mesaLigada } from './mesa.js';
 import { montar as montarInicio } from './inicio.js';
@@ -27,11 +28,11 @@ import { montarColeta, comporDeColeta, coleta0 } from './letra.js';
 import * as trabalho from './trabalho.js';
 import { NOMES_OFICINA } from './util.js';
 
-const OFICINAS = { carta: 'escrita', livro: 'escrita', magias: 'grimorio', sigilos: 'sigilos', simbolos: 'simbolos', letra: 'coleta' };
+const OFICINAS = { carta: 'escrita', livro: 'escrita', magias: 'grimorio', sigilos: 'sigilos', simbolos: 'simbolos', letra: 'coleta', imagem: 'imagem' };
 const ANTIGAS = { scroll: true, grimorio: false }; // rota antiga → porPagina em #magias
 const PAGINAS = { inicio: montarInicio, personagens: montarPersonagens, biblioteca: montarBiblioteca, ficha: montarFicha };
 const NOMES = { inicio: 'Início', personagens: 'Personagens', biblioteca: 'Biblioteca', ficha: 'Criar personagem', ...NOMES_OFICINA };
-const VAZIO = { magias: 'Escolha uma magia na lista.', carta: 'Escreva o texto no painel Texto.', livro: 'Escreva o texto no painel Texto.', sigilos: 'Escreva as frases no painel.', simbolos: 'Sem magias de amostra: importe um magias.json na oficina Magias.', letra: 'Nada para plotar.' };
+const VAZIO = { magias: 'Escolha uma magia na lista.', carta: 'Escreva o texto no painel Texto.', livro: 'Escreva o texto no painel Texto.', sigilos: 'Escreva as frases no painel.', simbolos: 'Sem magias de amostra: importe um magias.json na oficina Magias.', letra: 'Nada para plotar.', imagem: 'Escolha uma imagem no painel Imagem.' };
 const COMPARTILHADAS = ['fontes', 'nomesFontes', 'personagem', 'perfilNome', 'perfil', 'otimizar', 'trajeto', 'mesa'];
 const $ = (id) => document.getElementById(id);
 
@@ -126,7 +127,7 @@ function criarColeta() {
   };
 }
 
-const FABRICAS = { escrita: criarEscrita, grimorio: criarGrimorio, sigilos: criarSigilos, simbolos: criarSimbolos, coleta: criarColeta };
+const FABRICAS = { escrita: criarEscrita, grimorio: criarGrimorio, sigilos: criarSigilos, simbolos: criarSimbolos, coleta: criarColeta, imagem: criarImagem };
 const insts = {}; // nome → instância
 const vistas = new Map(); // instância → { detalhes, barra, atualizar: [] }
 let atual = null, fontesCarregadas = null, ticket = 0, vindoDePagina = false, porPaginaPedido = null, materialAberto = false;
@@ -135,7 +136,7 @@ const paginasAtualizar = {}; // id → atualizar() da página, montada uma vez
 // Quem escreve este material: o personagem é escolhido no painel Personagem e editado na aba Personagens.
 function escritoPor(e) {
   const p = $('escrito-por');
-  if (!e.personagem || e.oficina === 'letra') { p.hidden = true; return; }
+  if (!e.personagem || e.oficina === 'letra' || e.oficina === 'imagem') { p.hidden = true; return; }
   const editar = document.createElement('a');
   editar.href = '#personagens';
   editar.textContent = 'Editar personagem ›';

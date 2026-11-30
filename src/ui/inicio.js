@@ -2,7 +2,9 @@ import './inicio.css';
 import { novoPersonagem, validar, resolver } from '../personagem.js';
 import { especime } from './especime.js';
 import { desenhar } from './previa.js';
-import { papel } from '../materiais/documento.js';
+import { papel, CANETAS } from '../materiais/documento.js';
+import { amostra } from '../imagem/motor.js';
+import { ret } from '../geo.js';
 import { comporCarta } from '../materiais/carta.js';
 import { comporLivro } from '../materiais/livro.js';
 import { comporGrimorio } from '../materiais/scroll.js';
@@ -21,6 +23,15 @@ const MAGIA = { ...magiaVazia(), id: 'exemplo', nome: 'Bola de Fogo', nivel: 3, 
   duracao: 'Instantânea', resumo: 'Uma explosão de chamas atinge uma esfera de 6 m de raio.', texto: 'Uma explosão de chamas atinge uma esfera de 6 m de raio.' };
 
 // Cada material: rota, nome, descrição e a miniatura real feita pelo próprio compositor, com o texto de exemplo.
+// Miniatura da oficina Imagem: duas hachuras que se cruzam (a mistura) com contorno por cima.
+const movido = (ts, dx, dy) => ts.map((t) => t.map(([x, y]) => [x * 2 + dx, y * 2 + dy]));
+const camada = (id, caneta, tracos) => ({ id, caneta, personagem: null, ordem: 'otimizada', tracos });
+const miniImagem = () => ({ papel: papel('A7'), canetas: CANETAS, avisos: [], paginas: [{ camadas: [
+  camada('vermelha', 'vermelha', movido(amostra({ angulo: 45, cob: 0.3 }), 13, 22)),
+  camada('azul', 'azul', movido(amostra({ angulo: 135, cob: 0.3 }), 13, 44)),
+  camada('contorno', 'preta', [...movido([ret(0, 0, 24, 14)], 13, 22), ...movido([ret(0, 0, 24, 14)], 13, 44)]),
+] }] });
+
 const OFICINAS = [
   ['carta', 'Carta', 'Cartas, anotações e diários, com notas na margem.',
     (ctx) => comporCarta(EXEMPLOS.anotacao, ctx, { papel: papel('A7'), tamanho: 3.5, tipo: 'anotacao' })],
@@ -34,6 +45,7 @@ const OFICINAS = [
     (ctx) => comporSigilos('luz\nmar\nsol\nlua', ctx, { papel: papel('A7'), tipo: 'selo', colunas: 2, legendas: true, seed: 1 })],
   ['simbolos', 'Símbolos', 'Seu sistema de escrita mágica: escola, nível e a magia viram sigilo.',
     (ctx) => comporChave([{ ...MAGIA, escola: 'V', mec: 'Res. DES · 8d6 fogo' }, { ...MAGIA, id: 'escudo', nome: 'Escudo', nivel: 1, escola: 'A', alcance: 'Pessoal', duracao: '1 rodada', mec: '' }], dePreset('colar'), ctx, { papel: papel('A7'), colunas: 2, tamanhoLegenda: 2 })],
+  ['imagem', 'Imagem', 'Desenhos e fotos viram hachuras coloridas com as suas canetas.', miniImagem],
 ];
 
 function ler(chave, padrao) {

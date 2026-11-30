@@ -1,0 +1,90 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { converter, PADRAO } from '../src/imagem/motor.js';
+import { paletaAtingivel, escolher, lab, dE, hexRgb, corDaMistura, niveis } from '../src/imagem/cor.js';
+import { BASE_CANETAS, CANETAS, carregarEstojo, chaveCaneta } from '../src/materiais/documento.js';
+import { comprimento } from '../src/geo.js';
+
+// imagem w×h preenchida por cor(x, y) → [r, g, b]
+const imagem = (w, h, cor) => {
+  const dados = new Uint8ClampedArray(w * h * 4);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { dados.set([...cor(x, y), 255], 4 * (y * w + x)); }
+  return { largura: w, altura: h, dados };
+};
+const canetas = { ...BASE_CANETAS, amarela: { nome: 'amarela', cor: '#f2c500', espessura: 0.4 } };
+const caixa = (tracos) => { const p = tracos.flat(); return [Math.min(...p.map((q) => q[0])), Math.min(...p.map((q) => q[1])), Math.max(...p.map((q) => q[0])), Math.max(...p.map((q) => q[1]))]; };
+
+// 40×40 mm a 4 px/mm, quadrado de 20 mm no meio na cor que a vermelha dá num dos níveis de cobertura
+const rosa = hexRgb(corDaMistura([{ caneta: 'vermelha', c: niveis(PADRAO.cobMax)[2] }], canetas));
+const quadrado = imagem(160, 160, (x, y) => (x >= 40 && x < 120 && y >= 40 && y < 120 ? rosa : [255, 255, 255]));
+
+test('quadrado vermelho: só a vermelha hachura, dentro do quadrado, e o contorno fecha em volta', () => {
+  const r = converter(quadrado, { K: 2, canetas: ['preta', 'vermelha'], contorno: { caneta: 'preta' } }, canetas);
+  const ids = r.camadas.map((c) => c.id);
+  assert.deepEqual(ids, ['vermelha', 'contorno']);
+  const [x0, y0, x1, y1] = caixa(r.camadas[0].tracos);
+  assert.ok(x0 >= 10 && y0 >= 10 && x1 <= 30 && y1 <= 30, `hachura fora: ${[x0, y0, x1, y1]}`);
+  const [c0, d0, c1, d1] = caixa(r.camadas[1].tracos);
+  assert.ok(Math.abs(c0 - 10) < 1 && Math.abs(d0 - 10) < 1 && Math.abs(c1 - 30) < 1 && Math.abs(d1 - 30) < 1, `contorno: ${[c0, d0, c1, d1]}`);
+  for (const c of r.camadas) for (const t of c.tracos) assert.ok(comprimento(t) >= 0.5 - 1e-9);
+});
+
+test('posição: x e y deslocam tudo no papel', () => {
+  const r = converter(quadrado, { K: 2, canetas: ['vermelha'], x: 50, y: 7, contorno: { ligado: false } }, canetas);
+  const [x0, y0] = caixa(r.camadas[0].tracos);
+  assert.ok(x0 >= 60 && y0 >= 17);
+});
+
+test('laranja com vermelha + amarela: escolhe a mistura das duas, mais perto que cada uma sozinha', () => {
+  const pal = paletaAtingivel(['vermelha', 'amarela'], canetas, { max: 2, cobMax: 0.6 });
+  const [e] = escolher([lab([232, 140, 60])], pal);
+  assert.deepEqual(e.mistura.map((m) => m.caneta).sort(), ['amarela', 'vermelha']);
+  const so = (k) => escolher([lab([232, 140, 60])], paletaAtingivel([k], canetas, { max: 1, cobMax: 0.6 }))[0].dE;
+  assert.ok(e.dE < so('vermelha') && e.dE < so('amarela'));
+});
+
+test('mistura: cobertura zero é papel e mais cobertura escurece', () => {
+  assert.equal(corDaMistura([], canetas), '#ffffff');
+  const L = (c) => lab(hexRgb(corDaMistura([{ caneta: 'azul', c }], canetas)))[0];
+  assert.ok(L(0.2) > L(0.5));
+  assert.ok(dE(lab([255, 255, 255]), lab(hexRgb(corDaMistura([{ caneta: 'azul', c: 1 }], canetas)))) > 50);
+});
+
+test('degradê com sombra: o lado escuro recebe mais tinta que o claro', () => {
+  const g = imagem(200, 40, (x) => { const v = Math.round(230 - x); return [v, v, v]; });
+  const r = converter(g, { K: 1, canetas: ['preta'], sombrear: true, contorno: { ligado: false } }, canetas);
+  const tinta = (a, b) => r.camadas[0].tracos.flatMap((t) => t.slice(1).map((p, i) => [t[i], p])).filter(([p]) => p[0] >= a && p[0] < b).reduce((s, [p, q]) => s + Math.hypot(q[0] - p[0], q[1] - p[1]), 0);
+  assert.ok(tinta(35, 50) > 1.5 * tinta(0, 15), `${tinta(35, 50)} vs ${tinta(0, 15)}`);
+});
+
+test('engrossar: 3 passadas triplicam o contorno; tipos de hachura rodam', () => {
+  const um = converter(quadrado, { K: 2, canetas: ['vermelha'], contorno: { passadas: 1 } }, canetas);
+  const tres = converter(quadrado, { K: 2, canetas: ['vermelha'], contorno: { passadas: 3 } }, canetas);
+  const n = (r) => r.camadas.find((c) => c.id === 'contorno').tracos.length;
+  assert.equal(n(tres), 3 * n(um));
+  for (const tipo of ['cruzada', 'ondulada', 'pontilhado', 'serpentina']) {
+    const r = converter(quadrado, { K: 2, canetas: ['vermelha'], tipo, contorno: { ligado: false } }, canetas);
+    assert.ok(r.camadas[0].tracos.length > 0, tipo);
+  }
+  const par = converter(quadrado, { K: 2, canetas: ['vermelha'], tipo: 'paralela', contorno: { ligado: false } }, canetas);
+  const ser = converter(quadrado, { K: 2, canetas: ['vermelha'], tipo: 'serpentina', contorno: { ligado: false } }, canetas);
+  assert.ok(ser.camadas[0].tracos.length < par.camadas[0].tracos.length / 3, `serpentina junta as linhas: ${ser.camadas[0].tracos.length} vs ${par.camadas[0].tracos.length}`);
+});
+
+test('fundo claro vira papel; manchas pequenas somem na cor vizinha', () => {
+  const ruido = imagem(160, 160, (x, y) => ((x * 7 + y * 13) % 97 === 0 ? [20, 20, 20] : [235, 230, 215])); // creme com pontinhos
+  const r = converter(ruido, { K: 2, canetas: ['preta', 'sepia'] }, canetas);
+  assert.equal(r.camadas.length, 0, `camadas: ${r.camadas.map((c) => c.id + ':' + c.tracos.length)}`);
+  const sem = converter(ruido, { K: 2, canetas: ['preta', 'sepia'], fundo: false, mancha: 0, contorno: { ligado: false } }, canetas);
+  assert.ok(sem.camadas.length > 0, 'sem as limpezas o creme leva hachura');
+});
+
+test('estojo: carrega canetas novas, ignora inválidas e mantém as 4 de base', () => {
+  carregarEstojo({ verde: { nome: 'verde', cor: '#2a7a3b', espessura: 0.5 }, ruim: { nome: 'x', cor: 'verde', espessura: 1 }, preta: { nome: 'nanquim', cor: '#000000', espessura: 0.3 } });
+  assert.deepEqual(Object.keys(CANETAS).sort(), ['azul', 'preta', 'sepia', 'verde', 'vermelha']);
+  assert.equal(CANETAS.preta.nome, 'nanquim');
+  assert.equal(chaveCaneta('Verde'), 'verde-2');
+  assert.equal(chaveCaneta('Âmbar claro'), 'ambar-claro');
+  carregarEstojo(null);
+  assert.deepEqual(CANETAS, BASE_CANETAS);
+});

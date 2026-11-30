@@ -9,6 +9,7 @@ const CHAVES = {
   sigilos: ['sig', 'estilo', 'papelCfg', 'paginaNome'],
   simbolos: ['amostra', 'papelCfg', 'paginaNome'],
   coleta: ['col', 'papelCfg', 'paginaNome'],
+  imagem: ['conv', 'img', 'papelCfg', 'paginaNome'],
 };
 
 const objeto = (v) => v && typeof v === 'object' && !Array.isArray(v);

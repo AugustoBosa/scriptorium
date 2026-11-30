@@ -1,6 +1,7 @@
 // Ajudantes de DOM e de armazenamento usados por várias telas.
 
 import { novoPersonagem } from '../personagem.js';
+import { CANETAS, carregarEstojo } from '../materiais/documento.js';
 export const el = (tag, classe, texto) => { const e = document.createElement(tag); if (classe) e.className = classe; if (texto != null) e.textContent = texto; return e; };
 export const botao = (texto, fn, rotulo) => { const b = el('button', null, texto); b.type = 'button'; if (rotulo) b.setAttribute('aria-label', rotulo); b.addEventListener('click', fn); return b; };
 
@@ -14,6 +15,10 @@ export const baixarJson = (nome, dados) => baixar(JSON.stringify(dados, null, 2)
 // Personagens salvos no navegador. Leitura tolerante (corrompido ou bloqueado = vazio); gravação lança erro para o chamador avisar.
 export const lerPersonagens = () => { try { return JSON.parse(localStorage.getItem('writer.personagens')) ?? {}; } catch { return {}; } };
 export const gravarPersonagens = (salvos) => localStorage.setItem('writer.personagens', JSON.stringify(salvos));
+
+// Estojo de canetas (vale para o app todo): carregado aqui, ao importar, antes de qualquer tela montar os seletores.
+try { carregarEstojo(JSON.parse(localStorage.getItem('writer.estojo'))); } catch { /* ilegível ou sem storage: as 4 de base */ }
+export const gravarEstojo = () => localStorage.setItem('writer.estojo', JSON.stringify(CANETAS));
 
 // Abre o wizard "Criar personagem" com rascunho dado (ou limpo, se null).
 export function novaFicha(rascunho = null) {
@@ -35,4 +40,4 @@ export const INICIOS = [
   ['branco', 'Em branco', 'Comece de uma mão neutra e ajuste tudo.'],
 ];
 
-export const NOMES_OFICINA = { carta: 'Carta', livro: 'Livro', magias: 'Magias', sigilos: 'Sigilos', simbolos: 'Símbolos', letra: 'Minha letra' };
+export const NOMES_OFICINA = { carta: 'Carta', livro: 'Livro', magias: 'Magias', sigilos: 'Sigilos', simbolos: 'Símbolos', letra: 'Minha letra', imagem: 'Imagem' };

@@ -38,6 +38,7 @@ function gerarGcode(estado, i, camadas, rapido = false) {
     const g = gcodeDocumento(rapido ? doc.paginas[i] : paginaOtimizada(estado, i), doc.papel, estado.perfil, { canetas: doc.canetas, camadas });
     const fora = g.avisos.find((a) => a.includes('fora da janela'));
     if (fora) return estado.perfil.experimental ? { g, bloqueia: true, erro: 'Perfil experimental: há traços fora da janela da máquina.' } : { g, erro: fora };
+    if (estado.oficina === 'imagem') return { g }; // sem letra: o mínimo da folga não se aplica
     const ctx = ctxDe(estado)(), m = minimoFolga(ctx), t = escritaDe(ctx.mao, estado.opcoes?.escala ?? estado.cfg?.escala ?? 1).tamanho; // letra efetiva do material
     if (m && t < m.valor) return { g, erro: `Letra de ${String(t).replace('.', ',')} mm, abaixo do mínimo de ${String(m.valor).replace('.', ',')} mm com a folga do porta-caneta: as letras saem deformadas.` };
     return { g };
@@ -168,6 +169,16 @@ export function montarBarra(elemento, estado, aoMudar) {
     if (r.bloqueia) return;
     baixar(r.g.texto, nome(estado.paginaAtual, 'gcode', cam), 'text/plain');
   }, 'primario');
+  // Um arquivo por caneta (troca manual entre arquivos): mesma origem em todos, na ordem das camadas (claras primeiro).
+  const canetasDa = (i) => [...new Set((estado.doc?.paginas[i]?.camadas ?? []).filter((c) => c.tracos.length).map((c) => c.caneta))];
+  const bPorCaneta = botao('Um G-code por caneta', () => {
+    const i = estado.paginaAtual, cams = estado.doc.paginas[i].camadas;
+    const rs = canetasDa(i).map((k) => [k, gerarGcode(estado, i, cams.filter((c) => c.caneta === k).map((c) => c.id))]);
+    const falha = rs.find(([, r]) => r.bloqueia);
+    if (falha) { erro.textContent = `Caneta ${falha[0]}: ${falha[1].erro}`; return; }
+    erro.textContent = rs.map(([, r]) => r.erro).filter(Boolean)[0] ?? '';
+    rs.forEach(([k, r], n) => baixar(r.g.texto, `${estado.oficina ?? 'escrita'}-p${i + 1}-${n + 1}-${k}.gcode`, 'text/plain'));
+  });
   const bTodosSvg = botao('Todos os SVG', () => estado.doc.paginas.forEach((_, i) => baixarSvg(i)));
   const bTodosGcode = botao('Todos os G-code', () => {
     if (mesaLigada(estado)) return passadas(true);
@@ -182,7 +193,7 @@ export function montarBarra(elemento, estado, aoMudar) {
   sumario.textContent = 'Todas as páginas';
   todas.append(sumario, bTodosSvg, bTodosGcode);
 
-  elemento.replaceChildren(seletor.el, rotuloCamada, resumo, erro, bSvg, bGcode, todas);
+  elemento.replaceChildren(seletor.el, rotuloCamada, resumo, erro, bSvg, bGcode, bPorCaneta, todas);
 
   return function atualizar() {
     seletor.atualizar();
@@ -206,7 +217,8 @@ export function montarBarra(elemento, estado, aoMudar) {
       if (mesa) texto += ` · ${mesa}`;
     }
     resumo.textContent = texto;
-    bGcode.disabled = bTodosGcode.disabled = bloqueado;
+    bGcode.disabled = bTodosGcode.disabled = bPorCaneta.disabled = bloqueado;
+    bPorCaneta.hidden = mesaLigada(estado) || canetasDa(estado.paginaAtual).length < 2;
     bGcode.textContent = mesaLigada(estado) ? 'Baixar passada' : 'Baixar G-code';
     bTodosGcode.textContent = mesaLigada(estado) ? 'Todas as passadas' : 'Todos os G-code';
   };

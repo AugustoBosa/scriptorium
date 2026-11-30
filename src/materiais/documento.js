@@ -33,12 +33,33 @@ export function papel(nome, { paisagem = false, margem, largura, altura } = {}) 
   return { largura: paisagem ? a : l, altura: paisagem ? l : a, margens: { topo: m, dir: m, base: m, esq: m } };
 }
 
-export const CANETAS = {
+// Estojo de canetas do app (sem limite). Objeto vivo: carregarEstojo troca o conteúdo e todo import vê o novo.
+// As 4 de base não saem do estojo (materiais usam 'preta' e 'vermelha' pelo nome); dá para mudar cor e espessura delas.
+export const BASE_CANETAS = {
   preta: { nome: 'preta', cor: '#1a1a1a', espessura: 0.4 },
   vermelha: { nome: 'vermelha (rubrica)', cor: '#9b2d20', espessura: 0.4 },
   sepia: { nome: 'sépia', cor: '#704214', espessura: 0.4 },
   azul: { nome: 'azul', cor: '#1f3a6b', espessura: 0.4 },
 };
+export const CANETAS = structuredClone(BASE_CANETAS);
+const corValida = (c) => /^#[0-9a-f]{6}$/i.test(c);
+export function carregarEstojo(salvo) {
+  for (const k of Object.keys(CANETAS)) delete CANETAS[k];
+  Object.assign(CANETAS, structuredClone(BASE_CANETAS));
+  if (!salvo || typeof salvo !== 'object') return CANETAS;
+  for (const [k, c] of Object.entries(salvo)) {
+    if (!/^[a-z0-9-]+$/.test(k) || !c || typeof c.nome !== 'string' || !corValida(c.cor) || !(c.espessura > 0 && c.espessura <= 3)) continue;
+    CANETAS[k] = { nome: c.nome.slice(0, 40), cor: c.cor.toLowerCase(), espessura: +c.espessura };
+  }
+  return CANETAS;
+}
+// chave nova a partir do nome: "Amarelo ouro" → "amarelo-ouro" (com sufixo se já existe)
+export function chaveCaneta(nome) {
+  const base = nome.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'caneta';
+  let k = base, i = 2;
+  while (CANETAS[k]) k = `${base}-${i++}`;
+  return k;
+}
 
 // Escreve `texto` numa caixa {x,y,l,a}: 1ª linha de base em caixa.y + tamanho. Não encolhe; quem chama confere caixaDe.
 export function escreverEm(texto, caixa, { alinhamento = 'esquerda', tamanho }, fontes, mao) {
