@@ -26,7 +26,7 @@ All workshops share the same panel order: Character, content, Paper, own panel, 
 - **Spells** (`#magias`): D&D spells. With "one spell per page" on, each spell becomes a loose scroll; off, spells flow like a grimoire, with or without a decorated separator between them (diamond, asterisks or wave). The marked block comes out in the arcane alphabet, with an optional key. Each spell's sigil encodes level, school, concentration, ritual and components.
 - **Book** (`#livro`): columns, running title, page numbers, catchword, rubric, drop cap and border. Uses the same text as Letter and accepts the same markup: loose notes with arrows, corrections, underlines, loops and margin scribbles, without touching pagination, border or drop cap.
 - **Sigils** (`#sigilos`): each phrase becomes a seal, a sigil (kamea, wheel or fusion method) or a circle, with a caption. Sigils are laid out in a grid on a sheet.
-- **My handwriting** (`#letra`, part of the character flow): the machine plots the collection sheets (sample text per language and loose letters, with corner marks and sheet code) for you to write by hand. Reading the photo and generating the font are the next steps (`workflow/experimentos/fonte-propria/PESQUISA.md`).
+- **My handwriting** (`#letra`, part of the character flow): the machine plots the collection sheets (sample text per language and loose letters, with corner marks and sheet code) for you to write by hand. Reading the photo and generating the font are the next steps.
 
 ## Interface
 
@@ -68,8 +68,6 @@ A3, A4, A5, A6, A7, A8, letter, legal (ofício) and custom, portrait or landscap
 - `dados/`: spell data. Not in git.
 - `scripts/gerar-magias.mjs`: builds `dados/magias.json` from 5etools (default: `../../dnd/data/spells`). The translation is `dados/traducao-ptbr.txt` (one `id|Name|Summary` line per spell).
 - `test/`: unit tests. `e2e/`: Playwright tests.
-- `workflow/`: project board (`QUADRO.md`) and experiments (P2S, own font).
-- `PRODUCT.md` and `DESIGN.md`: product and design rules; read before touching the interface.
 
 ## Run
 

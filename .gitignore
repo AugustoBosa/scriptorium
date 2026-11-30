@@ -9,3 +9,18 @@ playwright-report/
 
 ilustracoes/*/saida/
 .impeccable/questions/
+
+# interno (não publicar)
+CLAUDE.md
+DESIGN.md
+PRODUCT.md
+RETOMAR.md
+CHANGELOG.md
+.claude/
+.impeccable/
+.obsidian/
+graphify-out/
+docs/
+wiki/
+workflow/
+atalhos/

@@ -26,7 +26,7 @@ Todas as oficinas têm a mesma ordem de painéis: Personagem, conteúdo, Papel, 
 - **Magias** (`#magias`): magias de D&D. Ligado "uma magia por página", cada magia vira um pergaminho avulso; desligado, as magias seguem como num grimório, com ou sem separador decorado entre elas (losango, asteriscos ou onda). O bloco marcado sai em alfabeto arcano, com chave opcional. O sigilo de cada magia codifica nível, escola, concentração, ritual e componentes.
 - **Livro** (`#livro`): colunas, título corrente, numeração, reclamo, rubrica, capitular e borda. Usa o mesmo texto da Carta e aceita as mesmas marcações: notas soltas com seta, correções, sublinhados, laços e rabiscos nas margens, sem tocar a paginação, a borda nem a capitular.
 - **Sigilos** (`#sigilos`): cada frase vira um selo, um sigilo (método kamea, roda ou fusão) ou um círculo, com legenda. Os sigilos ficam em grade numa folha.
-- **Minha letra** (`#letra`, parte do fluxo de personagem): a máquina plota as folhas de coleta (texto modelo por língua e letras soltas, com marcas de canto e código da folha) para você escrever à mão. A leitura da foto e a geração da fonte são as próximas etapas (`workflow/experimentos/fonte-propria/PESQUISA.md`).
+- **Minha letra** (`#letra`, parte do fluxo de personagem): a máquina plota as folhas de coleta (texto modelo por língua e letras soltas, com marcas de canto e código da folha) para você escrever à mão. A leitura da foto e a geração da fonte são as próximas etapas.
 
 ## Interface
 
@@ -68,8 +68,6 @@ A3, A4, A5, A6, A7, A8, carta, ofício e personalizado, em retrato ou paisagem, 
 - `dados/`: dados das magias. Fica fora do git.
 - `scripts/gerar-magias.mjs`: gera `dados/magias.json` a partir de 5etools (padrão: `../../dnd/data/spells`). A tradução é `dados/traducao-ptbr.txt` (uma linha `id|Nome|Resumo` por magia).
 - `test/`: testes de unidade. `e2e/`: testes Playwright.
-- `workflow/`: quadro do projeto (`QUADRO.md`) e experimentos (P2S, fonte própria).
-- `PRODUCT.md` e `DESIGN.md`: regras do produto e do design; ler antes de mexer na interface.
 
 ## Rodar
 
