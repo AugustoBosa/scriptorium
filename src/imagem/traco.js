@@ -4,6 +4,7 @@
 import { afinar, caminhos, alisar, simplificar, compr, tirarDegraus } from './raster.js';
 import { lab, dE, hexRgb } from './cor.js';
 
+export const APAGAR = '_apagar'; // "caneta" de região que vira papel (some o que estiver dentro)
 export const PADRAO_TRACO = {
   forte: 0.28, fraco: 0.31, // cinza (0 = preto, 1 = papel): mais escuro que forte sempre entra; até fraco, se encosta numa forte
   emenda: 0.5, minimo: 1.5, alisa: 0.5, // mm
@@ -14,7 +15,7 @@ export const PADRAO_TRACO = {
 };
 
 // ---- raster ----
-function gauss(X, w, h, s) {
+export function gauss(X, w, h, s) {
   if (s <= 0) return X.slice();
   const r = Math.ceil(3 * s), k = Float32Array.from({ length: 2 * r + 1 }, (_, i) => Math.exp(-((i - r) ** 2) / (2 * s * s)));
   const soma = k.reduce((a, b) => a + b, 0); k.forEach((v, i) => { k[i] = v / soma; });
@@ -30,7 +31,7 @@ function gauss(X, w, h, s) {
   return O;
 }
 const disco = (r, losango = false) => { const o = [], R = Math.ceil(r); for (let y = -R; y <= R; y++) for (let x = -R; x <= R; x++) if (losango ? Math.abs(x) + Math.abs(y) <= r : x * x + y * y <= r * r) o.push([x, y]); return o; };
-function dilatar(M, w, h, r, losango = false) {
+export function dilatar(M, w, h, r, losango = false) {
   if (r <= 0) return M.slice();
   const O = new Uint8Array(M.length), d = disco(r, losango);
   for (let i = 0; i < M.length; i++) {
@@ -46,7 +47,7 @@ const fechar = (M, w, h, r) => erodir(dilatar(M, w, h, r), w, h, r);
 const abrir = (M, w, h, r) => dilatar(erodir(M, w, h, r), w, h, r);
 
 // componentes 4-conexas dos pixels com M[i] === alvo; fn(lista de pixels, toca a borda) para cada uma
-function componentes(M, w, h, alvo, fn) {
+export function componentes(M, w, h, alvo, fn) {
   const vis = new Uint8Array(M.length), fila = new Int32Array(M.length);
   for (let s = 0; s < M.length; s++) {
     if (vis[s] || M[s] !== alvo) continue;
@@ -62,7 +63,7 @@ function componentes(M, w, h, alvo, fn) {
     fn(fila.slice(0, fim), borda);
   }
 }
-function tirarPequenos(M, w, h, max) { componentes(M, w, h, 1, (px) => { if (px.length <= max) for (const i of px) M[i] = 0; }); return M; }
+export function tirarPequenos(M, w, h, max) { componentes(M, w, h, 1, (px) => { if (px.length <= max) for (const i of px) M[i] = 0; }); return M; }
 function taparFuros(M, w, h, max) { componentes(M, w, h, 0, (px, borda) => { if (!borda && px.length <= max) for (const i of px) M[i] = 1; }); return M; }
 
 // histerese: pixels escuros até `fraco` que fazem parte de uma mancha com algum pixel até `forte`
@@ -96,7 +97,7 @@ function reamostrar(t, passo) {
   return o;
 }
 // tira o tremor: reamostra a cada 0,25 mm, gaussiana de sigma mm (pontas fixas; laço fechado dá a volta), simplifica
-function alisarMm(t, sigma) {
+export function alisarMm(t, sigma) {
   if (compr(t) === 0) return [t[0], t[0]];
   const r = reamostrar(t, 0.25);
   return simplificar(r.length > 4 ? alisar(r, sigma / 0.25) : r, 0.05);
@@ -153,7 +154,7 @@ function olhos(tinta, w, h, pxmm, o, esp) {
 }
 
 // região de um ponto (mm): última região pintada que o contém, ou -1. Pinceladas em coordenadas 0..1 da imagem.
-function regiaoDe(regioes, W, H) {
+export function regiaoDe(regioes, W, H) {
   const em = (p, [u, v, r]) => (p[0] / W - u) ** 2 + ((p[1] / W) - v * (H / W)) ** 2 <= r * r;
   return (p) => { for (let k = regioes.length - 1; k >= 0; k--) { const g = regioes[k]; if (g.mais?.some((c) => em(p, c)) && !g.menos?.some((c) => em(p, c))) return k; } return -1; };
 }
@@ -216,8 +217,8 @@ export function converterTraco(img, op, canetas, progresso = () => {}) {
     return chaves[m];
   };
   const corPara = (t, tipo) => { const k = { olho: o.canetaOlhos, hachura: o.canetaHachura }[tipo]; return k && canetas[k] ? k : corDaTinta(t); };
-  const regioes = (op.regioes ?? []).filter((g) => canetas[g.caneta]), qual = regiaoDe(regioes, w / P, h / P), porCaneta = {};
-  const por = (k, t) => { (porCaneta[k] ??= []).push(t); };
+  const regioes = (op.regioes ?? []).filter((g) => canetas[g.caneta] || g.caneta === APAGAR), qual = regiaoDe(regioes, w / P, h / P), porCaneta = {};
+  const por = (k, t) => { if (k !== APAGAR) (porCaneta[k] ??= []).push(t); };
   tracos.forEach((t, it) => {
     if (!regioes.length) { por(corPara(t, tipos[it]), t); return; }
     const pts = reamostrar(t, 0.25), rs = pts.map(qual); // corta o traço na borda da região (repete o ponto da borda)

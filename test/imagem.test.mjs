@@ -142,3 +142,48 @@ test('traço: olho (furo pequeno cercado de tinta grossa) ganha contorno e pupil
   const [x0, y0, x1, y1] = caixa(v.tracos);
   assert.ok(Math.abs((x0 + x1) / 2 - 5) < 0.5 && Math.abs((y0 + y1) / 2 - 5) < 0.6, `olho fora do lugar: ${[x0, y0, x1, y1]}`);
 });
+
+// ---- foto (preparo, níveis, bordas, gravura) ----
+import { preparar, niveisDeTom, contornos, PADRAO_FOTO, APAGAR } from '../src/imagem/foto.js';
+const gravura = (img, extra = {}) => converter(img, { pxmm: 6, modo: 'gravura', ...extra, gravura: { caneta: 'preta', ...extra.gravura } }, canetas);
+
+test('foto: níveis automáticos deixam a fração pedida em papel e escurecem com o tom', () => {
+  const deg = imagem(240, 60, (x, y) => { const v = Math.min(255, Math.round((250 * x) / 239) + (y % 2) * 5); return [v, v, v]; }); // listrinha: coluna lisa seria tarja
+  const o = { ...PADRAO_FOTO, papel: 0.4, mancha: 0 }, { V, apagado } = preparar(deg, o, 6);
+  const rot = niveisDeTom(V, 240, 60, o, 6, apagado), linha = Array.from({ length: 240 }, (_, x) => rot[30 * 240 + x]);
+  const branco = linha.filter((k) => k === 0).length / 240;
+  assert.ok(Math.abs(branco - 0.4) < 0.08, `papel ${branco}`);
+  assert.ok(linha.every((k, x) => x === 0 || k <= linha[x - 1]), 'o nível não pode subir no lado claro');
+  assert.equal(linha[0], 3);
+});
+
+test('foto: borda (Canny) cai em cima do degrau, e borda só de cor também conta', () => {
+  const degrau = imagem(120, 60, (x) => (x < 60 ? [40, 40, 40] : [220, 220, 220]));
+  const { V, A, B, apagado } = preparar(degrau, PADRAO_FOTO, 6);
+  const ts = contornos(V, A, B, 120, 60, { ...PADRAO_FOTO, linhaMin: 2 }, 6, apagado);
+  assert.ok(ts.length >= 1 && ts.every((t) => t.every(([x]) => Math.abs(x - 10) < 0.6)), `borda fora: ${ts.map((t) => caixa([t]))}`);
+  // caramelo × cinza de mesma claridade: só a cor separa
+  const cor = imagem(120, 60, (x) => (x < 60 ? [176, 140, 90] : [143, 143, 143]));
+  const p = preparar(cor, PADRAO_FOTO, 6);
+  assert.ok(contornos(p.V, p.A, p.B, 120, 60, { ...PADRAO_FOTO, linhaMin: 2 }, 6, p.apagado).length >= 1, 'borda de cor não achada');
+});
+
+test('foto: tarja preta nas bordas vira papel e "apagar" tira o que está dentro', () => {
+  const tarja = imagem(120, 120, (x, y) => (y < 20 || y >= 100 ? [0, 0, 0] : x < 60 ? [60, 60, 60] : [200, 200, 200]));
+  const { apagado } = preparar(tarja, PADRAO_FOTO, 6);
+  assert.ok(apagado[5 * 120 + 60] && apagado[110 * 120 + 60] && !apagado[60 * 120 + 60]);
+  const r = gravura(tarja);
+  const ys = r.camadas.flatMap((c) => c.tracos).flat().map(([, y]) => y);
+  assert.ok(ys.length && ys.every((y) => y > 3 && y < 17), 'traço na tarja');
+  // apagar a metade esquerda (a escura): sobra pouca tinta lá
+  const reg = [{ caneta: APAGAR, mais: Array.from({ length: 12 }, (_, k) => [0.2, 0.1 + k * 0.08, 0.3]) }];
+  const r2 = gravura(tarja, { regioes: reg });
+  assert.ok(r2.camadas.flatMap((c) => c.tracos).flat().every(([x]) => x > 9), 'traço dentro da área apagada');
+});
+
+test('traço: região "apagar" some com os traços de dentro', () => {
+  const linhas = imagem(200, 100, (x, y) => (y >= 48 && y < 52 && x >= 20 && x < 180 ? [20, 20, 20] : [255, 255, 255]));
+  const r = traco(linhas, { regioes: [{ caneta: APAGAR, mais: [[0.75, 0.5, 0.3]] }] });
+  const ts = todos(r);
+  assert.ok(ts.length && caixa(ts)[2] < 13, `sobrou traço na área apagada: ${caixa(ts)}`);
+});

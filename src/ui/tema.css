@@ -308,3 +308,6 @@ dialog::backdrop { background: var(--sombra-cor); }
 .im-ferramentas input[type=range] { flex: 1; min-width: 5rem; }
 .im-lista-regioes { display: grid; gap: .35rem; margin: .25rem 0 .5rem; }
 .im-regiao .linha-campo { flex: 1; margin: 0; }
+.im-previa-foto { display: block; inline-size: 100%; block-size: auto; margin: .5rem 0 .25rem; border: 1px solid var(--regua); image-rendering: auto; }
+.im-dicas { margin: .25rem 0 .5rem; }
+.im-dicas summary { cursor: pointer; color: var(--tinta-2); font-size: var(--t-pequeno); }

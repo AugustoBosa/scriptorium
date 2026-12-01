@@ -4,6 +4,7 @@ import { PERFIS } from '../maquina/perfis.js';
 import { papel, CANETAS, BASE_CANETAS, chaveCaneta } from '../materiais/documento.js';
 import { PADRAO, TIPOS_HACHURA, amostra } from '../imagem/motor.js';
 import { PADRAO_TRACO } from '../imagem/traco.js';
+import { PADRAO_FOTO, APAGAR, preparar, niveisDeTom } from '../imagem/foto.js';
 import { corDaMistura, niveis } from '../imagem/cor.js';
 import { ret } from '../geo.js';
 import * as pExportar from './exportar.js';
@@ -20,9 +21,10 @@ const caixaAmostra = [ret(0, 0, 24, 14)];
 
 export const conv0 = () => {
   const { pxmm, x, y, contorno, ...resto } = structuredClone(PADRAO);
-  return { ...resto, largura: 100, contorno, modo: 'cores', traco: { ...PADRAO_TRACO }, regioes: [] };
+  return { ...resto, largura: 100, contorno, modo: 'cores', traco: { ...PADRAO_TRACO }, gravura: { ...PADRAO_FOTO }, regioes: [], recorte: { esq: 0, dir: 0, topo: 0, base: 0 } };
 };
-const pxmmDe = (cv) => cv.pxmm ?? (cv.modo === 'traco' ? 10 : 4); // traço pede mais pontos para a linha central
+const pxmmDe = (cv) => cv.pxmm ?? ({ traco: 10, gravura: 6 }[cv.modo] ?? 4); // traço pede mais pontos para a linha central
+const ehFoto = (cv) => cv.modo === 'gravura' || (cv.modo === 'cores' && cv.foto);
 
 const ROTULO_TIPO = { paralela: 'paralelas', cruzada: 'cruzada', ondulada: 'ondulada', pontilhado: 'tracejada', serpentina: 'serpentina (menos levantadas)' };
 const P = {
@@ -71,8 +73,32 @@ const P = {
   folga: { chave: 'folga', nivel: 'basico', tipo: 'faixa', min: 0, max: 2, passo: 0.1, padrao: 0.4, unidade: 'mm', rotulo: 'folga em volta',
     ajuda: 'Espaço em branco entre o contorno e as hachuras. Destaca o contorno e esconde pequenos erros de registro entre as cores.' },
   modo: { chave: 'modo', nivel: 'basico', tipo: 'opcao', rotulo: 'tipo de imagem', padrao: 'cores',
-    ajuda: 'Desenho a traço: segue a linha central da tinta (bico de pena, caneta, gravura de linha). Cores e foto: separa áreas de cor e preenche com hachura.',
-    opcoes: [{ valor: 'traco', rotulo: 'desenho a traço' }, { valor: 'cores', rotulo: 'cores e foto' }] },
+    ajuda: 'Desenho a traço: segue a linha central da tinta (bico de pena, caneta). Foto em gravura: contornos e tom em camadas de hachura, numa caneta (o mais legível para foto). Cores e foto: separa as cores e preenche cada uma com a mistura de canetas.',
+    opcoes: [{ valor: 'traco', rotulo: 'desenho a traço' }, { valor: 'gravura', rotulo: 'foto em gravura' }, { valor: 'cores', rotulo: 'cores e foto' }] },
+  brilho: { chave: 'brilho', nivel: 'basico', tipo: 'faixa', min: -1, max: 1, passo: 0.05, padrao: 0, rotulo: 'brilho',
+    ajuda: 'Clareia ou escurece os tons do meio da foto, sem estourar o branco nem o preto.' },
+  contraste: { chave: 'contraste', nivel: 'basico', tipo: 'faixa', min: -1, max: 1, passo: 0.05, padrao: 0, rotulo: 'contraste',
+    ajuda: 'Afasta os claros dos escuros. Foto apagada ou de noite pede mais contraste.' },
+  papel: { chave: 'papel', nivel: 'basico', tipo: 'faixa', min: 0.1, max: 0.8, passo: 0.05, padrao: PADRAO_FOTO.papel, rotulo: 'quanto fica branco',
+    ajuda: 'Parte da foto que fica papel, sem hachura. Mais branco deixa o desenho leve e legível; menos dá mais tom.' },
+  realce: { chave: 'realce', nivel: 'basico', tipo: 'faixa', min: 0, max: 1.5, passo: 0.05, padrao: PADRAO_FOTO.realce, rotulo: 'clarear cores',
+    ajuda: 'Como o filtro amarelo da foto em preto e branco: cores fortes (pelo caramelo, pele) ficam mais claras que o cinza do fundo.' },
+  suavizar: { chave: 'suavizar', nivel: 'avancado', tipo: 'faixa', min: 0, max: 1.5, passo: 0.05, padrao: PADRAO_FOTO.suavizar, unidade: 'mm', rotulo: 'suavizar',
+    ajuda: 'Tira grão e textura antes de converter, sem borrar as bordas. Mais alto limpa mais, mas some detalhe pequeno.' },
+  contornosFoto: { chave: 'linhas', nivel: 'basico', tipo: 'marca', rotulo: 'contornos',
+    ajuda: 'Desenha as bordas principais da foto (onde muda a claridade ou a cor).' },
+  forteFoto: { chave: 'forte', nivel: 'basico', tipo: 'faixa', min: 0.05, max: 0.6, passo: 0.01, padrao: PADRAO_FOTO.forte, rotulo: 'só bordas fortes',
+    ajuda: 'Mais alto: só as bordas mais marcadas viram contorno (desenho limpo). Mais baixo: mais detalhe, e mais sujeira.' },
+  detalhe: { chave: 'detalhe', nivel: 'avancado', tipo: 'faixa', min: 0.15, max: 1.2, passo: 0.05, padrao: PADRAO_FOTO.detalhe, unidade: 'mm', rotulo: 'escala das bordas',
+    ajuda: 'Tamanho das bordas procuradas. Maior ignora detalhe fino e acha as formas grandes.' },
+  linhaMin: { chave: 'linhaMin', nivel: 'avancado', tipo: 'faixa', min: 0, max: 10, passo: 0.5, padrao: PADRAO_FOTO.linhaMin, unidade: 'mm', rotulo: 'contorno mínimo',
+    ajuda: 'Pedaço de contorno menor que isto sai (fio de cabelo, grão).' },
+  espaco: { chave: 'espaco', nivel: 'basico', tipo: 'faixa', min: 0.6, max: 3, passo: 0.1, padrao: PADRAO_FOTO.espaco, unidade: 'mm', rotulo: 'espaço da hachura',
+    ajuda: 'Distância entre as linhas de cada camada de tom. Maior = mais leve e mais rápido.' },
+  esq: { chave: 'esq', nivel: 'basico', tipo: 'faixa', min: 0, max: 45, passo: 1, padrao: 0, unidade: '%', rotulo: 'cortar à esquerda', ajuda: 'Corta a foto para o assunto ocupar mais a folha.' },
+  dir: { chave: 'dir', nivel: 'basico', tipo: 'faixa', min: 0, max: 45, passo: 1, padrao: 0, unidade: '%', rotulo: 'cortar à direita', ajuda: 'Corta a foto para o assunto ocupar mais a folha.' },
+  topo: { chave: 'topo', nivel: 'basico', tipo: 'faixa', min: 0, max: 45, passo: 1, padrao: 0, unidade: '%', rotulo: 'cortar em cima', ajuda: 'Corta a foto para o assunto ocupar mais a folha.' },
+  base: { chave: 'base', nivel: 'basico', tipo: 'faixa', min: 0, max: 45, passo: 1, padrao: 0, unidade: '%', rotulo: 'cortar embaixo', ajuda: 'Corta a foto para o assunto ocupar mais a folha.' },
   forte: { chave: 'forte', nivel: 'basico', tipo: 'faixa', min: 0.05, max: 0.8, passo: 0.01, padrao: PADRAO_TRACO.forte, rotulo: 'escuro da linha',
     ajuda: 'Até que cinza (0 = preto, 1 = papel) a tinta sempre vira linha. Mais alto pega linhas mais claras.' },
   fraco: { chave: 'fraco', nivel: 'avancado', tipo: 'faixa', min: 0.05, max: 0.9, passo: 0.01, padrao: PADRAO_TRACO.fraco, rotulo: 'linha que clareou',
@@ -114,7 +140,7 @@ export function criar() {
   Object.assign(estado, pExportar.maquinaSalva());
   estado.pagina = papel('A5');
   trabalho.restaurar('imagem', estado);
-  estado.conv = { ...conv0(), ...estado.conv, contorno: { ...conv0().contorno, ...estado.conv.contorno }, traco: { ...conv0().traco, ...estado.conv.traco } };
+  estado.conv = { ...conv0(), ...estado.conv, contorno: { ...conv0().contorno, ...estado.conv.contorno }, traco: { ...conv0().traco, ...estado.conv.traco }, gravura: { ...conv0().gravura, ...estado.conv.gravura }, recorte: { ...conv0().recorte, ...estado.conv.recorte } };
 
   // ---- conversão no worker: só roda quando a pessoa clica em Converter ----
   let worker = null, pedido = 0, chaveFeita = null, resultado = null, erro = null, calculando = false, progresso = 0, t0 = 0, pxFeito = 0;
@@ -123,8 +149,10 @@ export function criar() {
     if (bitmapDe !== estado.img.url) { bitmap = await createImageBitmap(await (await fetch(estado.img.url)).blob()); bitmapDe = estado.img.url; }
     return bitmap;
   };
+  // recorte (em % de cada lado) → retângulo da foto que entra na conversão
+  const fonte = (b) => { const r = estado.conv.recorte, u0 = r.esq / 100, v0 = r.topo / 100, u1 = 1 - r.dir / 100, v1 = 1 - r.base / 100; return { u0, v0, u1, v1, sx: u0 * b.width, sy: v0 * b.height, sw: Math.max(1, (u1 - u0) * b.width), sh: Math.max(1, (v1 - v0) * b.height) }; };
   const caixaDesenho = (b) => {
-    const pg = estado.pagina, m = pg.margens, l = estado.conv.largura, a = (l * b.height) / b.width;
+    const f = fonte(b), pg = estado.pagina, m = pg.margens, l = estado.conv.largura, a = (l * f.sh) / f.sw;
     return { x: m.esq + (pg.largura - m.esq - m.dir - l) / 2, y: m.topo + (pg.altura - m.topo - m.base - a) / 2, l, a };
   };
   const grade = (b) => { const c = caixaDesenho(b), pxmm = pxmmDe(estado.conv); return { c, pxmm, w: Math.max(8, Math.round(c.l * pxmm)), h: Math.max(8, Math.round(c.a * pxmm)) }; };
@@ -148,7 +176,8 @@ export function criar() {
     try {
       const b = await lerBitmap(), { c, pxmm, w, h } = grade(b);
       const cv = new OffscreenCanvas(w, h), g = cv.getContext('2d');
-      g.drawImage(b, 0, 0, w, h);
+      const f = fonte(b);
+      g.drawImage(b, f.sx, f.sy, f.sw, f.sh, 0, 0, w, h);
       const { data } = g.getImageData(0, 0, w, h);
       if (id !== pedido) return;
       pxFeito = w * h;
@@ -165,8 +194,13 @@ export function criar() {
         }
         avisar();
       };
-      worker.postMessage({ id, img: { largura: w, altura: h, dados: data }, op: { ...estado.conv, pxmm, x: c.x, y: c.y }, canetas: structuredClone(CANETAS) }, [data.buffer]);
+      worker.postMessage({ id, img: { largura: w, altura: h, dados: data }, op: { ...estado.conv, regioes: regioesRecortadas(fonte(b)), pxmm, x: c.x, y: c.y }, canetas: structuredClone(CANETAS) }, [data.buffer]);
     } catch (e) { if (id === pedido) { calculando = false; erro = e.message; avisar(); } }
+  }
+  // as pinceladas são guardadas em 0..1 da foto inteira; o motor recebe em 0..1 do recorte
+  function regioesRecortadas({ u0, v0, u1, v1 }) {
+    const su = u1 - u0, sv = v1 - v0, conv = (ps) => ps.map(([u, v, r]) => [(u - u0) / su, (v - v0) / sv, r / su]);
+    return (estado.conv.regioes ?? []).map((g) => ({ ...g, mais: conv(g.mais), menos: conv(g.menos ?? []) }));
   }
   function converter() {
     if (!estado.img || calculando) return;
@@ -233,7 +267,7 @@ export function criar() {
     div.append(arquivo, nome, mini, ...itens.map((i) => i.el));
     return () => {
       itens.forEach((i) => i.atualizar());
-      itens[2].el.hidden = c().modo === 'traco'; // "é uma foto" só vale para cores
+      itens[2].el.hidden = c().modo !== 'cores'; // "é uma foto" só vale para cores
       nome.textContent = estado.img ? estado.img.nome : 'Nenhuma imagem. Escolha um desenho, emblema ou foto (PNG, JPG…).';
       mini.hidden = !estado.img;
       if (estado.img && mini.src !== estado.img.url) mini.src = estado.img.url;
@@ -242,6 +276,45 @@ export function criar() {
 
   // painéis que só fazem sentido num dos modos (o motor ignora o outro)
   const soNoModo = (div, modo) => { div.parentElement.hidden = c().modo !== modo; };
+  const gv = () => estado.conv.gravura, rc = () => estado.conv.recorte;
+
+  // Foto: preparo (gravura e foto colorida), com prévia dos níveis antes de converter
+  function montarFoto(div, _e, aoMudar) {
+    const dicas = el('details', 'im-dicas'), sd = el('summary', null, 'Dicas para uma foto legível');
+    dicas.append(sd, ...['Assunto grande e perto: rosto ou bicho ocupando boa parte da foto.', 'Fundo simples. Fundo cheio (multidão, móveis) apague no painel Regiões com "apagar (vira papel)".',
+      'Luz de lado dá volume; luz de frente achata. Foto escura: suba o brilho e o contraste.', 'Corte o que sobra nas bordas: o desenho fica maior e mais nítido.'].map((t) => el('p', 'controle-nota', t)));
+    const ajuste = ['brilho', 'contraste', 'papel', 'realce', 'suavizar'].map((k) => ctrl(P[k], gv, aoMudar));
+    const linhas = ['contornosFoto', 'forteFoto', 'detalhe', 'linhaMin'].map((k) => ctrl(P[k], gv, aoMudar));
+    const espaco = ctrl(P.espaco, gv, aoMudar);
+    const caneta = seletorCaneta('caneta', () => gv().caneta, (v) => { gv().caneta = v; }, aoMudar);
+    const corte = ['esq', 'dir', 'topo', 'base'].map((k) => ctrl(P[k], rc, aoMudar));
+    const previa = el('canvas', 'im-previa-foto'); previa.setAttribute('aria-label', 'Prévia dos tons');
+    const legenda = el('p', 'controle-nota', 'Prévia dos tons: branco fica papel; cada cinza mais escuro soma uma camada de hachura.');
+    div.append(dicas, previa, legenda, ...ajuste.map((i) => i.el), ...linhas.map((i) => i.el), espaco.el, caneta.el, el('h3', null, 'Recorte'), ...corte.map((i) => i.el));
+    let sig = '', foto = null, timer = 0;
+    const desenharPrevia = async () => { // barato: foto pequena (até 240 px), mesmo preparo e níveis do motor, sem worker
+      if (!estado.img) return;
+      const b = await lerBitmap(), f = fonte(b), W = 240, H = Math.max(8, Math.round((W * f.sh) / f.sw)), P2 = W / estado.conv.largura;
+      foto ??= new OffscreenCanvas(W, H);
+      foto.width = W; foto.height = H;
+      const g = foto.getContext('2d'); g.drawImage(b, f.sx, f.sy, f.sw, f.sh, 0, 0, W, H);
+      const img = { largura: W, altura: H, dados: g.getImageData(0, 0, W, H).data }, o = { ...PADRAO_FOTO, ...gv() };
+      const { V, apagado } = preparar(img, o, P2, regioesRecortadas(f));
+      const rot = niveisDeTom(V, W, H, o, P2, apagado), out = g.createImageData(W, H), tons = [255, 190, 120, 50];
+      for (let i = 0; i < rot.length; i++) { const t = tons[rot[i]]; out.data[4 * i] = out.data[4 * i + 1] = out.data[4 * i + 2] = t; out.data[4 * i + 3] = 255; }
+      previa.width = W; previa.height = H; previa.getContext('2d').putImageData(out, 0, 0);
+    };
+    return () => {
+      div.parentElement.hidden = !ehFoto(c());
+      [...ajuste, ...linhas, espaco, ...corte].forEach((i) => i.atualizar()); caneta.atualizar();
+      const gr = c().modo === 'gravura';
+      espaco.el.hidden = caneta.el.hidden = !gr; // na foto colorida a hachura e as canetas vêm dos outros painéis
+      ajuste[2].el.hidden = false; previa.hidden = legenda.hidden = !estado.img;
+      linhas.slice(1).forEach((i) => { i.el.hidden = !gv().linhas; });
+      const s2 = JSON.stringify([estado.img?.url.length, gv(), rc(), c().regioes, c().largura]);
+      if (s2 !== sig && !div.parentElement.hidden) { sig = s2; clearTimeout(timer); timer = setTimeout(() => desenharPrevia().catch(() => {}), 150); }
+    };
+  }
   const tr = () => estado.conv.traco;
 
   function montarTraco(div, _e, aoMudar) {
@@ -275,7 +348,7 @@ export function criar() {
     const atualizarFer = () => { bPincel.setAttribute('aria-pressed', String(!borracha)); bBorracha.setAttribute('aria-pressed', String(borracha)); };
     atualizarFer();
     const nova = botao('Nova região', () => { novaRegiao(); aoMudar(); });
-    div.append(el('p', 'controle-nota', 'Pinte uma área e escolha a caneta dela: tudo o que estiver dentro sai nessa caneta. Onde duas se cruzam, ganha a de baixo na lista.'), fer, tela, lista, nova);
+    div.append(el('p', 'controle-nota', 'Pinte uma área e escolha a caneta dela: tudo o que estiver dentro sai nessa caneta. Em foto, use "apagar (vira papel)" no fundo para o assunto aparecer. Onde duas se cruzam, ganha a de baixo na lista.'), fer, tela, lista, nova);
 
     function desenhar() {
       tela.hidden = !estado.img;
@@ -286,9 +359,9 @@ export function criar() {
       if (tela.width !== W || tela.height !== H) { tela.width = W; tela.height = H; }
       g.globalAlpha = 1; g.drawImage(foto, 0, 0, W, H);
       for (const r of rg()) {
-        if (!CANETAS[r.caneta]) continue;
+        if (!CANETAS[r.caneta] && r.caneta !== APAGAR) continue;
         const o = new OffscreenCanvas(W, H), q = o.getContext('2d');
-        q.fillStyle = CANETAS[r.caneta].cor;
+        q.fillStyle = r.caneta === APAGAR ? '#ffffff' : CANETAS[r.caneta].cor;
         for (const [u, v, rr] of r.mais) { q.beginPath(); q.arc(u * W, v * H, rr * W, 0, 7); q.fill(); }
         q.globalCompositeOperation = 'destination-out';
         for (const [u, v, rr] of r.menos) { q.beginPath(); q.arc(u * W, v * H, rr * W, 0, 7); q.fill(); }
@@ -314,7 +387,7 @@ export function criar() {
 
     let sig = '';
     return () => {
-      soNoModo(div, 'traco');
+      div.parentElement.hidden = !(c().modo === 'traco' || ehFoto(c()));
       desenhar();
       const s = JSON.stringify([rg().map((r) => r.caneta), ativa, Object.keys(CANETAS)]);
       if (s === sig) return;
@@ -323,7 +396,7 @@ export function criar() {
         const linha = el('div', 'im-regiao');
         const sel = el('input'); sel.type = 'radio'; sel.name = 'regiao-ativa'; sel.checked = k === ativa; sel.setAttribute('aria-label', `Pintar a região ${k + 1}`);
         sel.addEventListener('change', () => { ativa = k; aoMudar(); });
-        const cs = seletorCaneta(`região ${k + 1}`, () => r.caneta, (v) => { r.caneta = v; }, aoMudar);
+        const cs = seletorCaneta(`região ${k + 1}`, () => r.caneta, (v) => { r.caneta = v; }, aoMudar, [[APAGAR, 'apagar (vira papel)']]);
         cs.atualizar();
         linha.append(sel, cs.el, botao('×', () => { rg().splice(k, 1); ativa = Math.max(0, Math.min(ativa, rg().length - 1)); aoMudar(); }, `Apagar a região ${k + 1}`));
         return linha;
@@ -424,6 +497,7 @@ export function criar() {
     grupos: [
       { titulo: 'Imagem', aberto: true, montar: montarImagem },
       { titulo: 'Canetas', montar: montarCanetas },
+      { titulo: 'Foto', montar: montarFoto },
       { titulo: 'Traço', montar: montarTraco },
       { titulo: 'Regiões', montar: montarRegioes },
       { titulo: 'Cores e paleta', montar: montarCores },

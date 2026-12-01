@@ -105,3 +105,33 @@ test('imagem: desenho a traço segue a linha central e a região pintada muda a 
   await expect.poll(() => page.locator('#previa g[data-camada="sepia"] path').count(), { timeout: 30000 }).toBeGreaterThan(0)
   expect(antes).toEqual(['vermelha'])
 })
+
+// "foto": degradê com um disco escuro e listras finas (textura de foto, sem coluna lisa)
+async function foto(page) {
+  const b64 = await page.evaluate(async () => {
+    const cv = new OffscreenCanvas(400, 300), g = cv.getContext('2d')
+    const gr = g.createLinearGradient(0, 0, 400, 0); gr.addColorStop(0, '#d8c9b0'); gr.addColorStop(1, '#8a8f96')
+    g.fillStyle = gr; g.fillRect(0, 0, 400, 300)
+    g.fillStyle = '#3a2c22'; g.beginPath(); g.arc(200, 150, 70, 0, 7); g.fill()
+    g.fillStyle = 'rgba(255,255,255,0.08)'; for (let y = 0; y < 300; y += 3) g.fillRect(0, y, 400, 1)
+    const blob = await cv.convertToBlob({ type: 'image/jpeg', quality: 0.9 })
+    const u8 = new Uint8Array(await blob.arrayBuffer())
+    let s = ''; for (const x of u8) s += String.fromCharCode(x)
+    return btoa(s)
+  })
+  return { name: 'foto.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(b64, 'base64') }
+}
+
+test('imagem: foto em gravura mostra a prévia dos tons e gera tom + contorno numa caneta', async ({ page }) => {
+  await page.goto('index.html#imagem')
+  await page.getByLabel('Arquivo de imagem').setInputFiles(await foto(page))
+  await page.locator('#grupos details[open] .controle[data-chave="modo"] select').selectOption({ label: 'foto em gravura' })
+  await secao(page, 'Foto')
+  await expect(page.getByLabel('Prévia dos tons')).toBeVisible()
+  await expect.poll(() => page.getByLabel('Prévia dos tons').evaluate((c) => c.width)).toBe(240)
+  await page.getByRole('button', { name: 'Converter' }).click()
+  await page.waitForSelector('#previa g[data-camada="tom"] path', { timeout: 30000 })
+  await expect(page.locator('#previa g[data-camada="linhas"] path').first()).toBeAttached()
+  const canetas = await page.locator('#previa g[data-camada]').evaluateAll((gs) => gs.map((g) => g.dataset.camada))
+  expect(canetas.sort()).toEqual(['linhas', 'tom'])
+})

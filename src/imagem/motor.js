@@ -4,8 +4,9 @@
 import { rng } from '../rng.js';
 import { VAO, deslocar } from '../geo.js';
 import { labDeLinear, linear, deLinear, rgbHex, hexRgb, paletaAtingivel, escolher, corDaMistura } from './cor.js';
-import { caixa, afinar, caminhos, alisar, simplificar, compr } from './raster.js';
+import { caixa, afinar, caminhos, alisar, simplificar, compr, fundirManchas, hachurar } from './raster.js';
 import { converterTraco } from './traco.js';
+import { converterGravura, preparar, contornos, PADRAO_FOTO } from './foto.js';
 
 export const TIPOS_HACHURA = ['paralela', 'cruzada', 'ondulada', 'pontilhado', 'serpentina'];
 export const PADRAO = {
@@ -26,20 +27,6 @@ function paraLab({ largura: w, altura: h, dados }) {
     [L[i], A[i], B[i]] = labDeLinear([r, g, b]);
   }
   return { L, A, B, RGB };
-}
-
-// média 3×3 (foto: tira granulação antes de agrupar)
-function borrar(X, w, h) {
-  const o = new Float32Array(X.length);
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-    let s = 0, n = 0;
-    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
-      const xx = x + dx, yy = y + dy;
-      if (xx >= 0 && yy >= 0 && xx < w && yy < h) { s += X[yy * w + xx]; n++; }
-    }
-    o[y * w + x] = s / n;
-  }
-  return o;
 }
 
 // k-means em Lab (k-means++ com semente fixa: mesma imagem, mesmo resultado)
@@ -84,30 +71,6 @@ function moda(rot, w, h, K) {
   return o;
 }
 
-// manchas menores que `min` pixels (4-conexas) passam para a cor vizinha mais comum: limpa textura e granulação
-function fundirManchas(rot, w, h, min) {
-  const n = rot.length, comp = new Int32Array(n).fill(-1), fila = new Int32Array(n);
-  let id = 0;
-  for (let s = 0; s < n; s++) {
-    if (comp[s] >= 0) continue;
-    const r = rot[s], viz = new Map();
-    let ini = 0, fim = 0;
-    fila[fim++] = s; comp[s] = id;
-    while (ini < fim) {
-      const i = fila[ini++], x = i % w;
-      for (const j of [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i - w, i + w]) {
-        if (j < 0 || j >= n) continue;
-        if (rot[j] === r) { if (comp[j] < 0) { comp[j] = id; fila[fim++] = j; } } else viz.set(rot[j], (viz.get(rot[j]) ?? 0) + 1);
-      }
-    }
-    if (fim < min && viz.size) {
-      const novo = [...viz].reduce((a, b) => (b[1] > a[1] ? b : a))[0];
-      for (let k = 0; k < fim; k++) rot[fila[k]] = novo;
-    }
-    id++;
-  }
-  return rot;
-}
 
 // ---- contorno ----
 function mascaraContorno(rot, L, w, h, pxmm, c) {
@@ -145,49 +108,13 @@ function contorno(rot, L, w, h, pxmm, c, esp) {
   return { S, tracos };
 }
 
-// ---- hachura ----
-const inverso4 = (j) => ((j & 1) << 3) | ((j & 2) << 1) | ((j & 4) >> 1) | ((j & 8) >> 3); // 0,8,4,12,2…: linhas espalhadas
-
-// D = cobertura desejada por pixel (0..dmax). Linhas a cada e0 = esp/dmax; a linha j só risca onde D/dmax passa do
-// limiar dela, então a fração de linhas que sobra (e a cobertura) segue D. Devolve traços em mm da imagem.
-function hachurar(D, w, h, pxmm, { angulo, esp, dmax, tipo }) {
-  const W = w / pxmm, H = h / pxmm, R = Math.hypot(W, H) / 2, e0 = esp / dmax, hs = 0.5 / pxmm;
-  const th = (angulo * Math.PI) / 180, ux = Math.cos(th), uy = Math.sin(th), nx = -uy, ny = ux;
-  const amp = tipo === 'ondulada' ? Math.min(0.6, e0 * 0.8) : 0, lam = 4, P = 1.2, fator = tipo === 'pontilhado' ? 2 : 1;
-  const em = (x, y) => (x >= 0 && y >= 0 && x < W && y < H ? D[Math.floor(y * pxmm) * w + Math.floor(x * pxmm)] : 0);
-  const linhas = [];
-  for (let j = 0, v = -R + e0 / 2; v < R; j++, v += e0) {
-    const lim = (inverso4(j & 15) + 0.5) / 16, runs = [];
-    let atual = null;
-    for (let s = -R; s <= R; s += hs) {
-      const o = v + (amp ? amp * Math.sin((2 * Math.PI * s) / lam) : 0), x = W / 2 + ux * s + nx * o, y = H / 2 + uy * s + ny * o;
-      const d = em(x, y);
-      const ok = d > 0 && (fator * d) / dmax > lim && (fator === 1 || ((s + R) % P) < P / 2);
-      if (ok) { if (!atual) { atual = [[x, y]]; runs.push(atual); } else if (amp) atual.push([x, y]); else atual[1] = [x, y]; } else atual = null;
-    }
-    const bons = runs.filter((t) => t.length >= 2 && compr(t) >= VAO).map((t) => (amp ? simplificar(t, 0.03) : t));
-    if (bons.length) linhas.push(linhas.length % 2 ? bons.reverse().map((t) => t.reverse()) : bons); // ziguezague entre as linhas que sobram
-    if (bons.length) linhas.at(-1).j = j;
-  }
-  if (tipo !== 'serpentina') return linhas.flat();
-  // serpentina: liga o fim de um trecho ao começo do próximo, se perto e se a ligação fica dentro da área
-  const area = caixa(D.map((d) => +(d > 0)), w, h, 1); // a ligação corre rente à borda: aceita 1 px de folga
-  const naArea = (x, y) => x >= 0 && y >= 0 && x < W && y < H && area[Math.floor(y * pxmm) * w + Math.floor(x * pxmm)];
-  const dentro = (a, b) => { const n = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 0.25); for (let k = 1; k < n; k++) if (!naArea(a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n)) return false; return true; };
-  const cadeias = [];
-  linhas.forEach((runs) => {
-    const j = runs.j;
-    for (const t of runs) {
-      let melhor = null, dm = Math.min(5, 8 * e0); // ao longo de borda inclinada o vão é espaço·√2
-      for (let k = cadeias.length - 1; k >= 0 && cadeias[k].j >= j - 16; k--) {
-        const c = cadeias[k]; if (c.j >= j) continue;
-        const d = Math.hypot(c.t.at(-1)[0] - t[0][0], c.t.at(-1)[1] - t[0][1]);
-        if (d < dm && dentro(c.t.at(-1), t[0])) { dm = d; melhor = c; }
-      }
-      if (melhor) { melhor.t.push(...t); melhor.j = j; cadeias.splice(cadeias.indexOf(melhor), 1); cadeias.push(melhor); } else cadeias.push({ t: [...t], j });
-    }
-  });
-  return cadeias.map((c) => c.t);
+// foto: contorno pelas bordas de Canny (claridade e cor) em vez das bordas das manchas, que em foto saem picadas
+// ponytail: roda o Canny duas vezes (traços e máscara); juntar se o tempo pesar
+function contornoFoto(prep, w, h, pxmm, pf, c, esp) {
+  const base = contornos(prep.V, prep.A, prep.B, w, h, pf, pxmm, prep.apagado), S = contornos(prep.V, prep.A, prep.B, w, h, { ...pf, soMascara: true }, pxmm, prep.apagado);
+  const n = Math.max(1, Math.round(c.passadas)), tracos = [];
+  for (const t of base) for (let k = 0; k < n; k++) { const d = (k - (n - 1) / 2) * 0.7 * esp; tracos.push(d ? deslocar(t, d) : t); }
+  return { S, tracos };
 }
 
 // ---- tudo junto ----
@@ -195,21 +122,23 @@ function hachurar(D, w, h, pxmm, { angulo, esp, dmax, tipo }) {
 // progresso(f) recebe a fração feita (0..1) entre as etapas.
 export function converter(img, opcoes, canetas, progresso = () => {}) {
   const op = { ...PADRAO, ...opcoes, contorno: { ...PADRAO.contorno, ...opcoes.contorno } };
-  if (op.modo === 'traco') { // desenho a tinta: linha central (traco.js)
-    const r = converterTraco(img, op, canetas, progresso);
+  if (op.modo === 'traco' || op.modo === 'gravura') { // desenho a tinta: linha central (traco.js); foto em gravura (foto.js)
+    const r = (op.modo === 'traco' ? converterTraco : converterGravura)(img, op, canetas, progresso);
     return { ...r, camadas: r.camadas.map((c) => ({ ...c, tracos: c.tracos.map((t) => t.map(([x, y]) => [x + op.x, y + op.y])) })) };
   }
   const { largura: w, altura: h } = img, n = w * h, pxmm = op.pxmm, avisos = [];
   const chaves = op.canetas.filter((k) => canetas[k]);
   if (!chaves.length) throw new Error('escolha ao menos uma caneta');
-  let lab = paraLab(img);
+  // foto: o mesmo preparo da gravura (níveis, suavização que guarda borda, fundo apagado vira papel) antes de separar as cores
+  const pf = { ...PADRAO_FOTO, ...op.gravura }, prep = op.foto ? preparar(img, pf, pxmm, op.regioes ?? [], true) : null;
+  let lab = paraLab(prep ? { ...img, dados: prep.dados } : img);
   progresso(0.07);
-  if (op.foto) lab = { ...lab, L: borrar(borrar(lab.L, w, h), w, h), A: borrar(lab.A, w, h), B: borrar(lab.B, w, h) };
   let { rot, K } = agrupar(lab, Math.max(1, Math.min(32, op.K | 0)));
   progresso(0.25);
   rot = moda(rot, w, h, K);
   if (op.foto) rot = moda(rot, w, h, K);
-  if (op.mancha > 0) rot = fundirManchas(rot, w, h, Math.round(op.mancha * pxmm * pxmm));
+  const mancha = op.foto ? Math.max(op.mancha, 8) : op.mancha; // foto: mancha pequena é grão, não desenho
+  if (mancha > 0) rot = fundirManchas(rot, w, h, Math.round(mancha * pxmm * pxmm));
 
   progresso(0.4);
   // cor média de cada grupo (do original) e a mistura de canetas que chega mais perto
@@ -221,6 +150,7 @@ export function converter(img, opcoes, canetas, progresso = () => {}) {
   if (op.fundo) { // a cor mais clara, se clara o bastante, é o papel: não leva hachura
     const Ls = medias.map((m, k) => (soma[k][3] ? labDeLinear(m)[0] : -1)), k = Ls.indexOf(Math.max(...Ls));
     if (Ls[k] > 70) escolhas[k] = { mistura: [], dE: 0 };
+    if (op.foto) Ls.forEach((L, j) => { if (L > 88) escolhas[j] = { mistura: [], dE: 0 }; }); // foto clareada: todo o quase branco é papel
   }
   const grupos = escolhas.map((e, k) => ({
     original: rgbHex(deLinear(medias[k])), obtida: corDaMistura(e.mistura, canetas), mistura: e.mistura,
@@ -232,9 +162,9 @@ export function converter(img, opcoes, canetas, progresso = () => {}) {
   const cc = op.contorno, canetaC = canetas[cc.caneta] ? cc.caneta : chaves.at(-1), espC = canetas[canetaC].espessura;
   let tracosC = [], livre = null;
   if (cc.ligado) {
-    const r = contorno(rot, lab.L, w, h, pxmm, cc, espC);
+    const r = prep ? contornoFoto(prep, w, h, pxmm, pf, cc, espC) : contorno(rot, lab.L, w, h, pxmm, cc, espC);
     tracosC = r.tracos;
-    const larg = (Math.max(1, cc.passadas) - 1) * 0.7 * espC / 2 + espC / 2 + cc.folga;
+    const larg = (Math.max(1, cc.passadas) - 1) * 0.7 * espC / 2 + espC / 2 + (prep ? 0 : cc.folga); // foto: folga em volta vira halo branco
     livre = caixa(r.S, w, h, Math.round(larg * pxmm));
   }
 
@@ -260,6 +190,7 @@ export function converter(img, opcoes, canetas, progresso = () => {}) {
       const D2 = D.map((d) => 1 - Math.sqrt(1 - d)), dm2 = 1 - Math.sqrt(1 - dmax);
       tr = [...hachurar(D2, w, h, pxmm, { angulo, esp, dmax: dm2, tipo: 'paralela' }), ...hachurar(D2, w, h, pxmm, { angulo: angulo + 90, esp, dmax: dm2, tipo: 'paralela' })];
     } else tr = hachurar(D, w, h, pxmm, { angulo, esp, dmax, tipo: op.tipo });
+    if (prep) tr = tr.filter((t) => compr(t) >= 1.5); // foto: pedacinho na borda da mancha é sujeira
     if (tr.length > 3000) avisos.push(`caneta ${canetas[k].nome}: ${tr.length} traços; otimizar e plotar demoram (use serpentina ou menos cobertura)`);
     camadas.push({ id: k, caneta: k, personagem: null, ordem: 'otimizada', tracos: tr, claro: labDeLinear(linear(hexRgb(canetas[k].cor)))[0] });
     progresso(0.75 + (0.25 * (idx + 1)) / usadas.length);

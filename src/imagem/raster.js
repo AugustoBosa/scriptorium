@@ -1,4 +1,5 @@
-// Máscaras e traços em raster, usados pelos dois modos da oficina Imagem (cores e traço). Puro, sem DOM.
+// Máscaras e traços em raster, usados pelos modos da oficina Imagem (cores, traço, foto). Puro, sem DOM.
+import { VAO } from '../geo.js';
 
 // dilatação (max) ou erosão (min) binária num quadrado de raio r, separável por somas acumuladas
 export function caixa(M, w, h, r, erode = false) {
@@ -121,3 +122,74 @@ export function tirarDegraus(S, w, h) {
   }
   return S;
 }
+
+// manchas menores que `min` pixels (4-conexas) passam para a cor vizinha mais comum: limpa textura e granulação
+export function fundirManchas(rot, w, h, min) {
+  const n = rot.length, comp = new Int32Array(n).fill(-1), fila = new Int32Array(n);
+  let id = 0;
+  for (let s = 0; s < n; s++) {
+    if (comp[s] >= 0) continue;
+    const r = rot[s], viz = new Map();
+    let ini = 0, fim = 0;
+    fila[fim++] = s; comp[s] = id;
+    while (ini < fim) {
+      const i = fila[ini++], x = i % w;
+      for (const j of [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i - w, i + w]) {
+        if (j < 0 || j >= n) continue;
+        if (rot[j] === r) { if (comp[j] < 0) { comp[j] = id; fila[fim++] = j; } } else viz.set(rot[j], (viz.get(rot[j]) ?? 0) + 1);
+      }
+    }
+    if (fim < min && viz.size) {
+      const novo = [...viz].reduce((a, b) => (b[1] > a[1] ? b : a))[0];
+      for (let k = 0; k < fim; k++) rot[fila[k]] = novo;
+    }
+    id++;
+  }
+  return rot;
+}
+
+// ---- hachura ----
+const inverso4 = (j) => ((j & 1) << 3) | ((j & 2) << 1) | ((j & 4) >> 1) | ((j & 8) >> 3); // 0,8,4,12,2…: linhas espalhadas
+
+// D = cobertura desejada por pixel (0..dmax). Linhas a cada e0 = esp/dmax; a linha j só risca onde D/dmax passa do
+// limiar dela, então a fração de linhas que sobra (e a cobertura) segue D. Devolve traços em mm da imagem.
+export function hachurar(D, w, h, pxmm, { angulo, esp, dmax, tipo }) {
+  const W = w / pxmm, H = h / pxmm, R = Math.hypot(W, H) / 2, e0 = esp / dmax, hs = 0.5 / pxmm;
+  const th = (angulo * Math.PI) / 180, ux = Math.cos(th), uy = Math.sin(th), nx = -uy, ny = ux;
+  const amp = tipo === 'ondulada' ? Math.min(0.6, e0 * 0.8) : 0, lam = 4, P = 1.2, fator = tipo === 'pontilhado' ? 2 : 1;
+  const em = (x, y) => (x >= 0 && y >= 0 && x < W && y < H ? D[Math.floor(y * pxmm) * w + Math.floor(x * pxmm)] : 0);
+  const linhas = [];
+  for (let j = 0, v = -R + e0 / 2; v < R; j++, v += e0) {
+    const lim = (inverso4(j & 15) + 0.5) / 16, runs = [];
+    let atual = null;
+    for (let s = -R; s <= R; s += hs) {
+      const o = v + (amp ? amp * Math.sin((2 * Math.PI * s) / lam) : 0), x = W / 2 + ux * s + nx * o, y = H / 2 + uy * s + ny * o;
+      const d = em(x, y);
+      const ok = d > 0 && (fator * d) / dmax > lim && (fator === 1 || ((s + R) % P) < P / 2);
+      if (ok) { if (!atual) { atual = [[x, y]]; runs.push(atual); } else if (amp) atual.push([x, y]); else atual[1] = [x, y]; } else atual = null;
+    }
+    const bons = runs.filter((t) => t.length >= 2 && compr(t) >= VAO).map((t) => (amp ? simplificar(t, 0.03) : t));
+    if (bons.length) linhas.push(linhas.length % 2 ? bons.reverse().map((t) => t.reverse()) : bons); // ziguezague entre as linhas que sobram
+    if (bons.length) linhas.at(-1).j = j;
+  }
+  if (tipo !== 'serpentina') return linhas.flat();
+  // serpentina: liga o fim de um trecho ao começo do próximo, se perto e se a ligação fica dentro da área
+  const area = caixa(D.map((d) => +(d > 0)), w, h, 1); // a ligação corre rente à borda: aceita 1 px de folga
+  const naArea = (x, y) => x >= 0 && y >= 0 && x < W && y < H && area[Math.floor(y * pxmm) * w + Math.floor(x * pxmm)];
+  const dentro = (a, b) => { const n = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 0.25); for (let k = 1; k < n; k++) if (!naArea(a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n)) return false; return true; };
+  const cadeias = [];
+  linhas.forEach((runs) => {
+    const j = runs.j;
+    for (const t of runs) {
+      let melhor = null, dm = Math.min(5, 8 * e0); // ao longo de borda inclinada o vão é espaço·√2
+      for (let k = cadeias.length - 1; k >= 0 && cadeias[k].j >= j - 16; k--) {
+        const c = cadeias[k]; if (c.j >= j) continue;
+        const d = Math.hypot(c.t.at(-1)[0] - t[0][0], c.t.at(-1)[1] - t[0][1]);
+        if (d < dm && dentro(c.t.at(-1), t[0])) { dm = d; melhor = c; }
+      }
+      if (melhor) { melhor.t.push(...t); melhor.j = j; cadeias.splice(cadeias.indexOf(melhor), 1); cadeias.push(melhor); } else cadeias.push({ t: [...t], j });
+    }
+  });
+  return cadeias.map((c) => c.t);
+}
+
