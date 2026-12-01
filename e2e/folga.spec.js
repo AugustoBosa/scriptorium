@@ -9,7 +9,10 @@ test('perfil com porta-caneta limita a escala da letra e avisa', async ({ page }
   await page.waitForSelector('#previa svg')
   const nota = page.locator('[data-chave=escala] .controle-nota').first(), entrada = page.locator('[data-chave=escala] input').first()
   await expect(nota).toBeHidden()
-  await perfil(page, 2) // Mega S + porta-caneta no lado (o A5 em pé cabe na janela)
+  await page.getByRole('radio', { name: 'Avançado' }).check().catch(() => {})
+  await page.locator('#grupos details', { hasText: 'Papel e aparência' }).first().evaluate(d => { d.open = true })
+  await page.getByRole('combobox', { name: 'formato', exact: true }).selectOption({ label: 'A6' }) // a janela útil com porta-caneta (bico a 70 mm) tem 124 mm: o A5 não cabe
+  await perfil(page, 2) // Mega S + porta-caneta no lado
   await expect(nota).toContainText('folga do porta-caneta')
   await expect(nota).toHaveClass(/abaixo/) // escala 1 com a letra padrão (6 mm) fica abaixo do mínimo
   await expect(page.locator('span.erro').first()).toContainText('folga do porta-caneta')
