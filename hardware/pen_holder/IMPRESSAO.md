@@ -8,6 +8,16 @@ Gerar: `python pen_holder.py parafuso`. Sai em `saida/parafuso/impressao/`, com 
 | `2_morsa.3mf` | morsa, mandíbula em C, M8 da mandíbula, 2 garras, 2 M8 das garras, 2 borboletas da mesa | 1 | qualquer uma |
 | `3_base.3mf` | base de troca | 1 | qualquer uma |
 | `4_teste_pinos.3mf` | placa com 4 furos (folga 0,1 a 0,4) e 2 pinos | 1 | qualquer uma (~20 min) |
+| `5_teste_folgas.3mf` | pente de ajuste fino do furo da vareta (Ø4,10 / 4,125 / 4,15) | 1 | qualquer uma (P2S: 12 min, 1,3 g) |
+
+## Mesa `5_teste_folgas`: ajuste fino do furo da vareta
+
+Pinos (0,12) e rosca da vareta (0,5) já estão resolvidos (resultados em `ESTADO.md`). Falta só o furo do bloco para a vareta.
+
+- Pente de 6 mm com 3 furos redondos: Ø4,10, 4,125 e 4,15, crescendo para a direita a partir de 1 ponto.
+- 4,10 e 4,15 repetem o teste anterior, como referência desta mesma impressão.
+- Use a vareta já impressa (meio liso Ø4). Passa: a vareta corre sem forçar e com o menor jogo.
+- Fatiado: `saida/parafuso/impressao/p2s/5_teste_folgas_P2S.gcode.3mf`.
 
 ## Validação na Bambu Lab P2S (antes do resto)
 

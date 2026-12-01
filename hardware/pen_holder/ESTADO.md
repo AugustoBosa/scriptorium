@@ -2,6 +2,14 @@
 
 Nota de passagem entre sessões. Apague quando não servir mais.
 
+## Nivelador da mesa (2026-12-01): `nivelador.py`
+- Encaixa na morsa no lugar do suporte (mesmos pinos e ímãs). A vareta tem ponta esférica e corre na mesa. O topo dela empurra uma alavanca 10:1 (exata em todo o curso). Escala: 1 traço = 0,1 mm; traço longo = 0,5 mm = 1 volta; curso ±2 mm.
+- Peças: adaptador, alavanca, vareta, trava (anel no topo), eixo + 1 elástico de 8,5 cm (medida do usuário) em 2 voltas, em V por 3 pinos (1 na alavanca, 2 no alto do mostrador). Ele estica 11% com a vareta embaixo, 25% no meio e 41% em cima; o assert aceita de 5% a 50%. Mesa: `saida/nivelador/impressao/nivelador.3mf` (~23 g).
+- Uso: rode `saida/nivelador/nivelar.gcode`. A máquina faz home, pede para encaixar o nivelador e para (M0) em: centro, 4 cantos e FE de novo. Anote os traços: **abaixo do zero = +**. Depois rode `python nivelador.py ler C FE FD TD TE FE2`.
+- Limite: a vareta fica ~68 mm à frente do bico, então os pontos de trás ficam em Y 142 e os parafusos de trás são extrapolados.
+- Visor: aba **Nivelador** (`visor.html#nivelador`). Mostra montagem, encaixe, medição nos cantos, cálculo e giro das rodas; tem controle manual da altura da mesa. Os dados vêm de `saida/nivelador/visor/` (malhas + `niv.json`), então rode `nivelador.py` antes do `pen_holder.py`.
+- MEDIR / CALIBRAR: `BICO_Y`, `PARAFUSOS_MESA`, `GIRO_BAIXA`, `Z_NIV` (o ponteiro deve ficar perto do zero no centro), `FOLGA_TRAVA`, `FOLGA_EIXO*`.
+
 ## Feito
 - Variante **parafuso** escolhida para imprimir.
 - Mesa `0_validacao` v1 impressa na P2S. O usuário mandou a lista de problemas, e a v2 já está gerada e fatiada (`p2s/0_validacao_P2S.gcode.3mf`, ~2h19, 39 g).
@@ -133,6 +141,36 @@ Correções:
 - Folga do bloco nas varetas (`FOLGA_TRILHO` 0,4, `BH` 25, `CANETA_SAI` 12) → a ponta fica parada enquanto a cabeça anda ±0,39 mm.
 - O app (main `ded7c9b`) simula isso em todas as letras: o mínimo legível vai de 6 a 14,5 mm conforme a fonte. Mudou uma dessas 3 medidas? Atualize `FOLGA_PORTA` em `src/maquina/folga.js` e rode `node scripts/folga-ponta.mjs`.
 - Para baixar o mínimo: menos `FOLGA_TRILHO` (Ø4,1 travou na v5) ou mais `BH`.
+
+## Teste de folgas (2026-11-28): mesa `5_teste_folgas`
+O usuário quer medir a folga real da P2S (camada 0,16, bico 0,4) antes da v6. Impressa e testada em 2026-11-29 (vareta e suporte já impressos; marcas de pontos no lugar de números). A leitura de cada amostra está em `IMPRESSAO.md`.
+
+| Encaixe | Testado | Parâmetro | Resultado (2026-11-29) |
+|---|---|---|---|
+| Pino cônico × morsa | 0,12 / 0,13 | `FOLGA_CONE` | **0,12** encaixou perfeito → aplicado |
+| Rosca da vareta na aba | 0,2–0,5 | `FOLGA_ROSCA_V` | **0,5** perfeita (a maior) → mantido |
+| Vareta × bloco, furo redondo | Ø4,05–4,35, depois 4,10 / 4,125 / 4,15 | `FOLGA_TRILHO` | **Ø4,15** (no ajuste fino, 4,10 e 4,125 não entraram) → aplicado: 0,4 → 0,15 |
+| Vareta × bloco, furo em V | largura 4,05–4,35 | — | descartado: o usuário mantém a vareta em furo redondo |
+
+- Ajuste fino: entre 4,10 e 4,15 só cabe 1 passo que o fatiador separa (`resolution` 0,012 por lado), o 4,125. A mesa repete 4,10 e 4,15 como referência da mesma impressão (12 min, 1,3 g).
+- Atenção: o pente tem 6 mm de altura e o bloco tem 25. Na v5, Ø4,1 travou no bloco; num furo longo, qualquer desvio entre camadas aperta mais. Se o resultado ficar no limite, escolher o mais folgado.
+- Ímãs fora do teste (usuário, 2026-11-28): as cavas impressas ficaram na medida certa; manter `FOLGA_IMA_D/H` 0,4 / 0,4.
+- Fora do teste, mas mexe na ponta: **caneta no furo do bloco**. Em X, só o atrito da cunha segura a caneta num furo 1 mm maior. Ideia para depois: parede de trás do furo em V (a BIC sextavada assenta).
+- Rabo-de-andorinha (0,5) e cunha no canal (0,3): ficam presos pelo aperto; não testar.
+
+## v6 em proposta (2026-11-28): ideias contra a folga, aba Ideias do visor
+- Queixa do usuário: com a ponta no papel, o bloco ainda balança nas varetas. Restrição: **nada comprado**, só peças impressas, elásticos e ímãs.
+- Diagnóstico: o elástico puxa reto e nada encosta o bloco num lado. Altura e folga param em ~±0,2: o fator (1 + 2s/h) é ≥ 1, e o furo impresso abaixo de c ≈ 0,3 trava.
+- Ideias (modelos simplificados no script, só para o visor e os desenhos; `IDEIAS`, `bloco_ideia()`, `suporte_ideia()`):
+  - **A**: bloco 35 e saída 8 → ±0,29.
+  - **B**: furo em V (`furo_v()`) + 2 pares de ímãs a meia altura (bloco × placa).
+  - **C**: furo em V + elástico de pré-carga que abraça a frente do bloco e dá a volta em 2 postes do suporte.
+  - **D**: A + C.
+- Pré-carga necessária: P ≥ 2·Ft·(h + s)/h, que dá 1,33 N com μ 0,3 e Fv 1,5 N. Os ímãs 3×1 (estimativa de 0,15 N por par) **não bastam**. O elástico basta com ≥ 0,67 N por fio, mas soma ~40% de atrito na subida do bloco.
+- Avisos do script:
+  - B só pode usar as 4 cavas de ímã dos cantos na placa;
+  - os postes de C/D **batem nos postes da doca D2**.
+- Próximo: o usuário faz o passo 0 (escrever segurando o bloco contra a placa: o balanço some?), escolhe a ideia e mede a força do elástico e do par de ímãs. Só então gerar a peça de teste.
 
 ## Git (branch `hardware-pen-holder`)
 - A v5.1 (última mandada para imprimir) está commitada na branch em 2026-11-26. Enviada ao GitHub (push) em 2026-11-26.

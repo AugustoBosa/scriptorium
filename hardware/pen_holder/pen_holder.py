@@ -24,8 +24,8 @@ Peças (quantidade por sistema):
 import sys
 from pathlib import Path
 from bd_warehouse.thread import IsoThread
-from build123d import (Axis, Box, Compound, Cylinder, Mesher, Plane, Polygon, Pos, Rectangle, Rot, chamfer, export_step, export_stl, extrude,
-                       loft)
+from build123d import (Axis, Box, Compound, Cylinder, Mesher, Plane, Polygon, Pos, Rectangle, Rot, Text, chamfer, export_step, export_stl,
+                       extrude, loft)
 
 # ---------- medidas provisórias (MEDIR) ----------
 IMA_D, IMA_H = 3.0, 1.0          # CONFIRMADO: ímã de disco 3x1 mm (±0,1), 1 por cava (validação: 3,2 mm de fundo gastou ímã demais)
@@ -49,11 +49,12 @@ CABECA_VARETA_D, CABECA_VARETA_H = 7.6, 3  # cabeça da vareta (com fenda p/ cha
 VARETA_P, VARETA_TOPO = 0.75, 4.7  # vareta: rosca x0,75 (0,7 dá erro de arredondamento no bd_warehouse); M4 embaixo, Ø4,7 em cima,
                                   # meio liso Ø4 (TRILHO_D): passa pela rosca da aba de cima e corre no bloco com a folga de sempre
 ROSCA_D, ROSCA_P, FOLGA_ROSCA = 8, 1.25, 0.5  # borboletas dos grampos M8x1,25; a rosca fêmea fica 0,5 mm maior
+FOLGA_ROSCA_V = 0.5               # rosca da vareta nas abas (M4 e Ø4,7 x0,75): teste 2026-11-29 confirmou 0,5 (perfeita); separada das M8
 
 # ---------- (1) bloco + cunha + varetas ----------
 BH = 25                          # altura = guia nas varetas (v4: Ø4,1 × 25 → a ponta anda ~±0,1 mm; ver aba Folga do visor)
 TRILHO_X, TRILHO_D = 8.6, 4      # varetas em x = ±8,6: parede de 1,6 em volta da rosca de cima sem a aba encostar na caneta
-FOLGA_TRILHO = 0.4               # furo do bloco Ø4,4 (v5: Ø4,1 travou; volta à folga da v1/v2, com a guia longa de 25)
+FOLGA_TRILHO = 0.15              # furo do bloco Ø4,15: teste 2026-11-29 (pente de 6 mm: 4,10 e 4,125 não entraram, 4,15 o melhor). v5: Ø4,1 travou no bloco de 25
 CURSO = 6                        # quanto o bloco pode subir quando a ponta toca o papel (mínimo 6)
 CUNHA_W = 8                      # largura do canal da cunha (X)
 CUNHA_B, CUNHA_T = 1.2, 4.2      # vão entre a caneta (Ø8) e a parede do canal, embaixo e em cima (~6,8°: trava sozinha;
@@ -77,7 +78,7 @@ Y_COSTAS = Y_PLACA + ST          # costas do suporte (encosta na placa da morsa)
 PLACA_T = 5                      # placa negativa da morsa
 PINO, PINO_L = 3.5, PLACA_T      # pinos em losango (quadrado 3,5 girado 45°): as 4 faces a 45° imprimem deitadas sem suporte
 CONE_K = 0.176                   # as 4 faces do pino afinam tan(10°)
-FOLGA_CONE = 0.15                # teste 2026-11-25: 0,1 ficou justa, 0,2 um pouco folgada → meio-termo
+FOLGA_CONE = 0.12                # teste 2026-11-29 (mesa 5): 0,12 encaixou perfeito (0,15 ficava levemente folgada)
 CHANFRO_FURO = 0.8               # entrada do furo da morsa: come o pé de elefante (a morsa imprime com a placa na mesa)
 PINO_X = 3                      # v5: 3,5 → 3 para o chanfro do furo não encostar na cava do ímã
 PINOS = [(x, z) for x in (-PINO_X, PINO_X) for z in (4, SH / 2, SH - 4)]  # 6 pinos; os das bordas dão braço contra o giro
@@ -244,14 +245,14 @@ def cunha():
 ZONAS_VARETA = [(0, BRACO_H, TRILHO_D), (SH - BRACO_H, SH, VARETA_TOPO)]  # trechos roscados = abas do suporte (z0, z1, Ø macho)
 
 
-def rosca_zonas(p, x, externa):
+def rosca_zonas(p, x, externa, zonas=ZONAS_VARETA, folga=FOLGA_ROSCA_V):
     """Rosca da vareta (ou das abas) só nos trechos ZONAS_VARETA, todas na mesma hélice: cada trecho começa num múltiplo
     do passo a partir de z=0, então a vareta rosqueia nas duas abas ao mesmo tempo."""
-    for a, b, d in ZONAS_VARETA:
+    for a, b, d in zonas:
         z0 = -(-a // VARETA_P) * VARETA_P                          # 1º múltiplo do passo >= a
         n = int((b - z0) / VARETA_P + 1e-6)
         giro = Rot(0, 0, 0 if externa else 180)                  # medido: a fêmea do bd_warehouse nasce meia volta defasada da macho
-        p = com_rosca(p, Pos(x, 0, z0) * giro, d if externa else d + FOLGA_ROSCA, VARETA_P, n * VARETA_P, externa, centro=False)
+        p = com_rosca(p, Pos(x, 0, z0) * giro, d if externa else d + folga, VARETA_P, n * VARETA_P, externa, centro=False)
     return p
 
 
@@ -297,7 +298,7 @@ def suporte():
         for z0 in (0, SH - BRACO_H):
             p += caixa(x - BRACO_W / 2, -5, z0, x + BRACO_W / 2, Y_PLACA + 0.01, z0 + BRACO_H)
         for a, b, d in ZONAS_VARETA:
-            p -= cil_z(x, 0, a - 1, b + 1, d + FOLGA_ROSCA)
+            p -= cil_z(x, 0, a - 1, b + 1, d + FOLGA_ROSCA_V)
         p = rosca_zonas(p, x, False)                           # vareta rosqueia nas 2 abas
     for s in (-1, 1):
         x = s * (TRILHO_X + BRACO_W / 2)
@@ -353,18 +354,114 @@ def furo_pino(p, x, z, f=FOLGA_CONE):
 
 
 FOLGAS_TESTE = (0.1, 0.2, 0.3, 0.4)  # teste de encaixe dos pinos: uma folga por furo
+# mesa 5_teste_folgas (2026-11-28, P2S, camada 0,16): a menor folga de cada encaixe. Cada amostra imprime na posição da peça real.
+FOLGAS_PINO = (0.12, 0.13)   # pinos cônicos: hoje 0,15 ficou quase perfeita, só um pouco folgada; 0,01 por face = ~0,06 na altura do pino
+FUROS_TRILHO = (4.10, 4.125, 4.15)  # 2026-11-29: 4,10 apertou e 4,15 ficou levemente frouxo. 4,125 é o único passo que o fatiador
+                                    # separa (resolution 0,012 por lado); 4,10 e 4,15 de novo como referência na mesma impressão
+FOLGAS_ROSCA_TESTE = (0.2, 0.3, 0.4, 0.5)    # rosca M4×0,75 da vareta na aba (FOLGA_ROSCA_V)
+TRILHO_TESTE_H, TRILHO_PASSO = 6, 6.5        # pente baixo: só mede o diâmetro
 
 
-def teste_placa():
-    """Pedaço da placa da morsa (5 mm) com 4 furos, um para cada FOLGAS_TESTE (da esquerda para a direita).
-    Marca: 1 a 4 pontinhos na face de cima ao lado de cada furo (= 0,1 a 0,4). Imprime como a morsa: entrada na mesa."""
-    xs = [(i - 1.5) * 12 for i in range(4)]
-    p = caixa(-25, Y_COSTAS, 0, 25, Y_COSTAS + PLACA_T, 12)
-    for i, (x, f) in enumerate(zip(xs, FOLGAS_TESTE)):
+def _cent(v):
+    return f"{round(v * 100):d}"                                 # 0,12 -> "12"; 4,25 -> "425"
+
+
+def gravar(txt, x, y, z, normal, h=3.5):
+    """Texto gravado 0,4 mm para dentro da face de normal '+z', '-y' ou '+y', lido de fora; (x, y, z) = centro na face."""
+    rot = {"+z": Rot(0, 0, 0), "-y": Rot(90, 0, 0), "+y": Rot(0, 0, 180) * Rot(90, 0, 0)}[normal]
+    n = {"+z": (0, 0, 1), "-y": (0, -1, 0), "+y": (0, 1, 0)}[normal]
+    return Pos(x - 0.4 * n[0], y - 0.4 * n[1], z - 0.4 * n[2]) * rot * extrude(Text(txt, font_size=h), amount=0.4)
+
+
+def teste_placa(folgas=FOLGAS_TESTE):
+    """Pedaço da placa da morsa (5 mm) com um furo por folga (da esquerda para a direita).
+    Marca: a folga em centésimos gravada na face de trás (fica para cima). Imprime como a morsa: entrada na mesa."""
+    xs = [(i - (len(folgas) - 1) / 2) * 12 for i in range(len(folgas))]
+    p = caixa(xs[0] - 7, Y_COSTAS, 0, xs[-1] + 7, Y_COSTAS + PLACA_T, 16)
+    for x, f in zip(xs, folgas):
         p = furo_pino(p, x, 6, f)
-        for k in range(i + 1):                                   # pontinhos na face de trás (fica para cima na impressão)
-            p -= cil_y(x + 4.5, 2 + k * 2.2, Y_COSTAS + PLACA_T - 0.5, Y_COSTAS + PLACA_T + 1, 1.2)
+        p -= gravar(_cent(f), x, Y_COSTAS + PLACA_T, 13, "+y")
     return p
+
+
+def ponto(x, y, z, d=1.2):
+    """Pontinho de marca: cavidade de 0,4 mm na face de cima (+z) ou de trás (+y), conforme o y passado é o da face."""
+    return cil_z(x, y, z - 0.4, z + 1, d)
+
+
+def xs_trilho():
+    return [i * TRILHO_PASSO for i in range(len(FUROS_TRILHO))]
+
+
+def teste_trilho():
+    """Pente baixo (TRILHO_TESTE_H), em pé como o bloco, com os furos redondos de FUROS_TRILHO crescendo para a direita.
+    Marca: 1 ponto antes do menor."""
+    xs, h = xs_trilho(), TRILHO_TESTE_H
+    r = (TRILHO_D + max(FUROS_TRILHO)) / 2 + 1.2
+    p = caixa(xs[0] - 5.5, -r, 0, xs[-1] + r, r, h)
+    for x, d in zip(xs, FUROS_TRILHO):
+        p -= cil_z(x, 0, -1, h + 1, d)
+    return p - ponto(xs[0] - 3.9, 0, h)
+
+
+def teste_pino_tab(i):
+    """Plaquinha da placa da morsa (PLACA_T) com o par de furos x = ±PINO_X de 1 linha de pinos, folga FOLGAS_PINO[i].
+    Encaixa no suporte já impresso (linha de baixo, z = 4) sem tocar nos outros pinos. Marca: i+1 pontos na face de trás."""
+    f, z = FOLGAS_PINO[i], 4
+    p = caixa(-PINO_X - 5, Y_COSTAS, z - 5, PINO_X + 5, Y_COSTAS + PLACA_T, z + 5)
+    for x in (-PINO_X, PINO_X):
+        p = furo_pino(p, x, z, f)
+    for k in range(i + 1):
+        p -= Pos(0, Y_COSTAS + PLACA_T, z + (k - i / 2) * 1.6) * Rot(-90, 0, 0) * Pos(0, 0, 0.3) * Cylinder(0.5, 1.4)
+    return p
+
+
+def conferir_testes(t, vareta_):
+    """Asserts da mesa 5_teste_folgas."""
+    for n, s in t.items():
+        assert s.is_valid and len(s.solids()) == 1, f"{n}: sólido inválido ou partido (marca furou a peça?)"
+    v = (t["teste_trilho"] & Compound([Pos(x, 0, -5) * vareta_ for x in xs_trilho()])).volume
+    assert v < 0.01, f"vareta real não entra no pente ({v:.2f} mm3)"
+    sup = placa_traseira()                                       # plaquinha no suporte: só o par de baixo, sem tocar nos outros pinos
+    for i in range(len(FOLGAS_PINO)):
+        v = (t[f"teste_pino_{i}"] & sup).volume
+        assert v < 0.01, f"plaquinha de pino {FOLGAS_PINO[i]} bate no suporte ({v:.2f} mm3)"
+    for i, x in enumerate(xs_rosca()):                          # vareta rosqueada em cada furo (mesma hélice): sem invadir
+        v = (t["teste_rosca_v"] & Pos(x, 0, 0) * vareta_).volume
+        assert v < 0.5, f"rosca da vareta invade a fêmea de folga {FOLGAS_ROSCA_TESTE[i]} ({v:.2f} mm3)"
+
+
+def xs_rosca():
+    return [i * 8 for i in range(len(FOLGAS_ROSCA_TESTE))]
+
+
+def teste_rosca_v():
+    """Placa da espessura da aba (BRACO_H) com uma rosca fêmea M4×0,75 por FOLGAS_ROSCA_TESTE (crescendo para a direita); em pé
+    como no suporte. Mesma hélice das abas (começa em z = 0): a vareta real rosqueia pela ponta M4. Marca: 1 ponto antes da menor."""
+    xs = xs_rosca()
+    p = caixa(xs[0] - 6.5, -3.5, 0, xs[-1] + 4, 3.5, BRACO_H)
+    for x, f in zip(xs, FOLGAS_ROSCA_TESTE):
+        p -= cil_z(x, 0, -1, BRACO_H + 1, TRILHO_D + f)
+        p = rosca_zonas(p, x, False, [(0, BRACO_H, TRILHO_D)], f)
+    return p - ponto(xs[0] - 4.6, 0, BRACO_H)
+
+
+def _lista(v, f=lambda x: _cent(x)): return ", ".join(f(x) for x in v)
+
+
+TESTES_VISOR = {  # aba Desenhos: o que cada amostra da mesa 5_teste_folgas testa e quando passa (vistas na posição de impressão)
+    "teste_trilho": ("pente das varetas, ajuste fino (mesa 5)", [
+        ["furos", f"Ø {_lista(FUROS_TRILHO, lambda x: f'{x:g}'.replace('.', ','))}, crescendo para a direita"],
+        ["marca", "1 ponto antes do menor"], ["altura", f"{TRILHO_TESTE_H} (igual ao teste anterior)"],
+        ["uso", "a vareta já impressa (meio liso Ø4), em cada furo"], ["passa", "a vareta corre sem forçar e com o menor jogo"], ["vira", "FOLGA_TRILHO"]]),
+    **{f"teste_pino_{i}": (f"pinos, plaquinha {i + 1} ponto{'s' if i else ''} (mesa 5)", [
+        ["folga", f"{f:.2f}".replace(".", ",") + " por face (hoje 0,15)"], ["marca", f"{i + 1} ponto{'s' if i else ''} na face de trás"],
+        ["uso", "encaixar no par de pinos de baixo do suporte já impresso e apertar placa contra placa"],
+        ["passa", "as placas encostam sem luz e não há jogo para o lado"], ["vira", "FOLGA_CONE"]]) for i, f in enumerate(FOLGAS_PINO)},
+    "teste_rosca_v": ("rosca da vareta (mesa 5)", [["furos", f"folga {_lista(FOLGAS_ROSCA_TESTE, lambda x: f'{x:.1f}'.replace('.', ','))}, crescendo para a direita"],
+                      ["marca", "1 ponto antes da menor"], ["rosca", f"M4×0,75 em placa de {BRACO_H} (= aba)"],
+                      ["passa", "a vareta já impressa rosqueia com a mão e a ponta não balança"], ["vira", "FOLGA_ROSCA_V"]]),
+}
 
 
 def teste_pino():
@@ -693,10 +790,14 @@ def cotas():
     }
 
 
-def visor(cenas, info, des=None):
+def visor(cenas, info, des=None, ide=None):
     """Junta as malhas do visor e as medidas no modelo HTML (three.js) -> saida/<variante>/visor.html."""
     import base64, json
     stls = {n: base64.b64encode((SAIDA / "visor" / f"{n}.stl").read_bytes()).decode() for n in cenas}
+    niv = AQUI / "saida" / "nivelador" / "visor"                 # aba Nivelador: malhas e medidas gravadas pelo nivelador.py
+    NIV = json.loads((niv / "niv.json").read_text(encoding="utf8")) if (niv / "niv.json").exists() else None
+    if NIV:
+        stls |= {f"niv_{n}": base64.b64encode((niv / f"{n}.stl").read_bytes()).decode() for n in NIV["pecas"]}
     dados = dict(XS=XS, BASE_H=BASE_H, BASE_Y0=BY0, MESA_T=MESA_T, BRACO_H=BRACO_H, CURSO=CURSO, Z_PONTA=Z_PONTA,
                  GUIA=dict(VARETA=TRILHO_D, FURO=TRILHO_D + FOLGA_TRILHO, BH=BH, SAI=CANETA_SAI, BW=BW, X=TRILHO_X),
                  Y_COSTAS=Y_COSTAS, IMAS=IMAS, IMA_D=IMA_D,
@@ -705,7 +806,7 @@ def visor(cenas, info, des=None):
                          pinosZ=sorted({z for x, z in PINOS}), pinoFolga=FOLGA_CONE, pinoL=PINO_L, imasZ=sorted({z for x, z in IMAS}),
                          parede=PAREDE_BLOCO, cunhaB=CUNHA_B, cunhaT=CUNHA_T, vaoCaneta=2 * R_FURO, bw=BW, sw=SW, st=ST, pinoX=PINO_X, curso=CURSO),
                  PINO_BASE_H=POSTE_H, Y_CAB=Y_CAB, ZT=ZT, CABECA_W=CABECA_W, CABECA_D=CABECA_D, CABECA_H=CABECA_H, Z_BICO=Z_BICO,
-                 TITULO=f"Porta-caneta · Mega S · {VAR}", INFO=info, DES=des or {})
+                 TITULO=f"Porta-caneta · Mega S · {VAR}", INFO=info, DES=des or {}, IDE=ide, NIV=NIV)
     html = (AQUI / "visor_modelo.html").read_text(encoding="utf8")
     html = html.replace("/*DADOS*/", json.dumps(dados)).replace("/*STLS*/", json.dumps(stls))
     (SAIDA / "visor.html").write_text(html, encoding="utf8")
@@ -720,6 +821,7 @@ DEITAR = {                       # posição de impressão de cada peça (sem ro
     "base": Rot(90, 0, 0),              # deitada na frente: grampos sem suporte
     "vareta": Rot(180, 0, 0),           # em pé, cabeça na mesa
     "cunha": Rot(0, 90, 0),             # de lado: a rampa fica na vertical
+    **{f"teste_pino_{i}": Rot(90, 0, 0) for i in range(len(FOLGAS_PINO))},  # igual à morsa: entrada dos furos na mesa
 }
 MESAS = {                        # mesa -> [(peça, quantidade)]
     "0_validacao": [("morsa", 1), ("mandibula", 1), ("parafuso_morsa", 1),     # v5: morsa nova (a mandíbula da v4 não serve)
@@ -730,6 +832,7 @@ MESAS = {                        # mesa -> [(peça, quantidade)]
                 ("parafuso_mesa", 2)],
     "3_base": [("base", 1)],
     "4_teste_pinos": [("teste_placa", 1), ("teste_pino", 2)],  # ~10 min: qual FOLGA_CONE deixa as placas encostarem
+    "5_teste_folgas": [("teste_trilho", 1)],  # 2026-11-29: só o ajuste fino do furo da vareta (pinos e rosca já resolvidos); vareta: a já impressa
 }
 
 
@@ -815,6 +918,119 @@ def informacoes(sobra):
                    ["base", "Base de troca", f"{VAGAS} vagas com garfos em U, grampos na mesa", "DARKG"]]
 
 
+# ---------- v6 em proposta: ideias contra a folga do bloco (aba Ideias do visor; não vão para a impressão) ----------
+# Só peças impressas, elásticos e ímãs (pedido do usuário, 2026-11-28). Modelos simplificados: suporte sem roscas,
+# pinos, ímãs da morsa e munhões (iguais à v5.1); varetas lisas Ø4.
+LIFT_ESCRITA = 1                 # MEDIR: quanto o bloco sobe do repouso ao escrever (ímã da placa fica nessa altura)
+POSTE_PRE_D, POSTE_PRE_Y = 2.5, 4.6  # C/D: postes onde o elástico de pré-carga dá a volta (atrás das orelhas, na frente da placa)
+IDEIAS = {  # chave: (título, BH, CANETA_SAI, furo em V, pré-carga, resumo)
+    "hoje": ("Hoje (v5.1)", BH, CANETA_SAI, False, None, "furo redondo Ø4,4; o elástico puxa reto e nada encosta o bloco num lado"),
+    "A": ("A · bloco 35, saída 8", 35, 8, False, None, "mesma folga; a guia mais longa e a ponta mais perto inclinam menos"),
+    "B": ("B · V + ímãs", BH, CANETA_SAI, True, "imas", "2 ímãs nas costas do bloco atraem 2 ímãs na placa: as varetas assentam no V"),
+    "C": ("C · V + elástico de pré-carga", BH, CANETA_SAI, True, "elastico",
+          "um 2º elástico abraça a frente do bloco a meia altura e dá a volta em 2 postes do suporte"),
+    "D": ("D · A + C", 35, 8, True, "elastico", "bloco 35 e saída 8 com V e elástico de pré-carga: a mesma força segura mais"),
+}
+
+
+def furo_v(x, h, d=TRILHO_D + FOLGA_TRILHO):
+    """Furo da vareta com V de 90° na frente (−Y), mesma largura do furo de hoje. A pré-carga puxa o bloco para trás
+    (+Y) e a vareta Ø4 assenta nas 2 faces do V, qualquer que seja o erro de impressão do furo."""
+    a, yv = d / 2, -TRILHO_D / 2 * 2 ** 0.5   # vértice: vareta encostada nas 2 faces a 45°
+    s = extrude(Polygon((x - a, a), (x - a, yv + a), (x, yv), (x + a, yv + a), (x + a, a), align=None), amount=h + 2)
+    return Pos(0, 0, -1 - s.bounding_box().min.Z) * s                 # qualquer sentido do polígono (pegadinha do build123d)
+
+
+def bloco_ideia(h, v, pre):
+    k = (CUNHA_T - CUNHA_B) / h                                      # canal da cunha com os mesmos vãos em cima e embaixo
+    yc = lambda z: -(R_CANETA + CUNHA_B + k * z)
+    p = caixa(-BW / 2, BY_FRENTE, 0, BW / 2, BY_TRAS, h) - cil_z(0, Y_FURO, -1, h + 1, 2 * R_FURO)
+    p -= prisma(Plane.YZ, [(0, -1), (yc(-1), -1), (yc(h + 1), h + 1), (0, h + 1)], -(CUNHA_W + FOLGA) / 2, (CUNHA_W + FOLGA) / 2)
+    for x in (-TRILHO_X, TRILHO_X):
+        p -= furo_v(x, h) if v else cil_z(x, 0, -1, h + 1, TRILHO_D + FOLGA_TRILHO)
+        if pre == "imas":                                            # ímã nas costas, atrás da vareta, a meia altura
+            p -= cil_y(x, h / 2, BY_TRAS - IMA_H - FOLGA_IMA_H, BY_TRAS + 1, IMA_D + FOLGA_IMA_D)
+    for s in (-1, 1):
+        x = s * (SW / 2 + FOLGA_ORELHA)
+        p += caixa(min(s * BW / 2, x), -2.5, Z0_ORELHA, max(s * BW / 2, x), 2.5, h)
+        p += gancho(x, s, ASSENTO_BLOCO, Z0_ORELHA, True)
+    if pre == "elastico":                                            # 2 frisos na frente seguram o elástico a meia altura
+        for z0 in (h / 2 + 1, h / 2 - 2):
+            p += caixa(-BW / 2, BY_FRENTE - 1, z0, BW / 2, BY_FRENTE + 0.01, z0 + 1)
+    return p
+
+
+def suporte_ideia(h, pre):
+    sh = 2 * BRACO_H + h + CURSO
+    p = caixa(-SW / 2, Y_PLACA, 0, SW / 2, Y_COSTAS, sh)
+    for x in (-TRILHO_X, TRILHO_X):
+        for z0 in (0, sh - BRACO_H):
+            p += caixa(x - BRACO_W / 2, -5, z0, x + BRACO_W / 2, Y_PLACA + 0.01, z0 + BRACO_H)
+        p -= cil_z(x, 0, -1, sh + 1, TRILHO_D + FOLGA_ROSCA_V)          # visor: furo liso no lugar da rosca
+        if pre == "imas":
+            p -= cil_y(x, BRACO_H + LIFT_ESCRITA + h / 2, Y_PLACA - 1, Y_PLACA + IMA_H + FOLGA_IMA_H, IMA_D + FOLGA_IMA_D)
+    for s in (-1, 1):
+        x = s * (TRILHO_X + BRACO_W / 2)
+        p += caixa(min(x, x + s * FOLGA_ORELHA), -2.5, 0, max(x, x + s * FOLGA_ORELHA), 2.5, ASSENTO_SUP + BARRA_G)
+        p += gancho(x + s * FOLGA_ORELHA, s, ASSENTO_SUP, 0, False)
+        if pre == "elastico":                                        # poste em "grampo": braços na placa em cima e embaixo
+            xp, z0 = s * X_POSTE_PRE, BRACO_H + h / 2 - 3
+            z1 = z0 + CURSO + 6
+            p += cil_z(xp, POSTE_PRE_Y, z0 - 2, z1 + 2, POSTE_PRE_D)
+            xa, xb = sorted((s * (BW / 2 + 0.3), xp + s * POSTE_PRE_D / 2))
+            for za in (z0 - 2, z1):
+                p += caixa(xa, POSTE_PRE_Y, za, xb, Y_PLACA + 0.01, za + 2)
+    return p
+
+
+X_ORELHA_FORA = SW / 2 + FOLGA_ORELHA + ORELHA_T                   # face de fora da orelha do bloco
+X_POSTE_PRE = X_ORELHA_FORA - POSTE_PRE_D / 2                      # poste alinhado com a face de fora da orelha
+
+
+def banda_pre(h):
+    """Caminho do elástico de pré-carga (coord. do bloco, z = h/2): frente do bloco, orelhas, volta por trás dos postes."""
+    xe, r = X_ORELHA_FORA, POSTE_PRE_D / 2
+    lado = [(BW / 2, BY_FRENTE - 0.5), (xe, -2.5), (xe, POSTE_PRE_Y), (X_POSTE_PRE, POSTE_PRE_Y + r)]
+    return [(-x, y) for x, y in reversed(lado)] + lado
+
+
+def ideias():
+    """Peças de cada ideia (menos 'hoje', que usa as peças reais) e os dados da aba Ideias."""
+    pecas, dados = {}, []
+    for k, (tit, h, sai, v, pre, txt) in IDEIAS.items():
+        if k != "hoje":
+            pecas[f"i_{k}_bloco"], pecas[f"i_{k}_suporte"] = bloco_ideia(h, v, pre), suporte_ideia(h, pre)
+        dados.append(dict(k=k, tit=tit, h=h, sai=sai, v=v, pre=pre, txt=txt, sh=2 * BRACO_H + h + CURSO,
+                          banda=banda_pre(h) if pre == "elastico" else None))
+    return pecas, dict(c=FOLGA_TRILHO, lift=LIFT_ESCRITA, braco=BRACO_H, curso=CURSO, trX=TRILHO_X, rod=TRILHO_D,
+                       byTras=BY_TRAS, yPlaca=Y_PLACA, sai0=CANETA_SAI, posteD=POSTE_PRE_D, posteY=POSTE_PRE_Y, xPoste=X_POSTE_PRE,
+                       itens=dados)
+
+
+def conferir_ideias(pi):
+    """Asserts das ideias: o V e o ímã não afinam paredes; o bloco corre sem bater no suporte, nas varetas e nos postes."""
+    a = (TRILHO_D + FOLGA_TRILHO) / 2
+    assert BW / 2 - TRILHO_X - a >= PAREDE_BLOCO - 0.01, "furo em V afina a parede de fora do bloco"
+    assert BY_TRAS - IMA_H - FOLGA_IMA_H - a >= PAREDE_BLOCO, "cava do ímã de pré-carga encosta no furo da vareta"
+    assert POSTE_PRE_Y - POSTE_PRE_D / 2 >= 2.5 + 0.5, "poste da pré-carga encosta na orelha do bloco"
+    for k, (tit, h, sai, v, pre, txt) in IDEIAS.items():
+        if k == "hoje":
+            continue
+        sh = 2 * BRACO_H + h + CURSO
+        b, s = pi[f"i_{k}_bloco"], pi[f"i_{k}_suporte"]
+        assert b.is_valid and s.is_valid, k
+        varetas = Compound([cil_z(x, 0, 0, sh, TRILHO_D) for x in (-TRILHO_X, TRILHO_X)])
+        fixo = Compound([s, varetas])
+        for dz in (BRACO_H + 0.05, BRACO_H + CURSO - 0.05):
+            dy = 0.05 if v else 0                                    # V: bloco 0,05 à frente do assento (vareta encosta no V)
+            assert (fixo & Pos(0, -dy, dz) * b).volume < 0.01, f"ideia {k}: bloco bate no suporte/varetas/postes em z={dz:.1f}"
+        if pre == "imas":
+            zf = BRACO_H + LIFT_ESCRITA + h / 2
+            perto = [z for _, z in IMAS if abs(z - zf) < IMA_D + FOLGA_IMA_D]
+            if perto:
+                print(f"AVISO ideia {k}: o ímã da frente da placa (z={zf:.1f}) cruza a cava de trás em z={perto[0]:.1f}: use só as 4 cavas dos cantos")
+
+
 if __name__ == "__main__":
     # conferências mínimas
     sobra_esq, sobra_dir = XL - X_MORSA[0], X_MORSA[1] - XR
@@ -831,10 +1047,10 @@ if __name__ == "__main__":
     assert VAGAS <= VAGAS_MAX, f"só cabem {VAGAS_MAX} vagas"
     assert BRACO_H > 3, "orelha do bloco em repouso bate no gancho do suporte"
     assert TRILHO_X + CABECA_VARETA_D / 2 < SW / 2 + FOLGA_ORELHA and TRILHO_X - CABECA_VARETA_D / 2 > CANETA_D / 2, "cabeça da vareta pega na orelha ou na caneta"
-    r_topo = (VARETA_TOPO + FOLGA_ROSCA) / 2
+    r_topo = (VARETA_TOPO + FOLGA_ROSCA_V) / 2
     assert min(SW / 2 - TRILHO_X, TRILHO_X - CANETA_D / 2 - 0.4) - r_topo >= PAREDE - 0.01, "parede fina em volta da rosca de cima"
     assert TRILHO_X - BRACO_W / 2 >= CANETA_D / 2 + 0.4 - 0.01, "aba encosta na caneta"
-    assert TRILHO_D + 0.2 <= VARETA_TOPO + FOLGA_ROSCA - 2 * 0.5413 * VARETA_P, "meio Ø4 da vareta não passa pela rosca da aba de cima"
+    assert TRILHO_D + 0.2 <= VARETA_TOPO + FOLGA_ROSCA_V - 2 * 0.5413 * VARETA_P, "meio Ø4 da vareta não passa pela rosca da aba de cima"
     assert IMA_X - (IMA_D + FOLGA_IMA_D) / 2 - PINO_X - (PINO + 2 * FOLGA_CONE + 2 * CHANFRO_FURO) * 0.7071 >= 0.3, "cava do ímã encosta no chanfro do furo do pino"
     r_trilho = (TRILHO_D + FOLGA_TRILHO) / 2
     assert (TRILHO_X ** 2 + Y_FURO ** 2) ** 0.5 - R_FURO - r_trilho >= PAREDE_BLOCO - 0.01 and BY_TRAS - r_trilho >= PAREDE_BLOCO, "parede fina entre a caneta e a vareta"
@@ -916,12 +1132,40 @@ if __name__ == "__main__":
     exportar(imp_port, "v_portico", False)
     for nome, s in pecas.items():                               # por último: o OCC guarda a malha fina e o visor ficaria pesado
         export_stl(s, str(SAIDA / f"{nome}.stl"), tolerance=0.05, angular_tolerance=0.3)
+    testes = {}
     if VAR == "parafuso":
-        mesas(pecas | {"teste_placa": teste_placa(), "teste_pino": teste_pino()})  # suportes de impressão: o fatiador
+        testes = {"teste_placa": teste_placa(), "teste_pino": teste_pino(), "teste_trilho": teste_trilho(), "teste_rosca_v": teste_rosca_v(),
+                  **{f"teste_pino_{i}": teste_pino_tab(i) for i in range(len(FOLGAS_PINO))}}
+        conferir_testes(testes, pecas["vareta"])
+        mesas(pecas | testes)  # suportes de impressão: o fatiador
     extras = [n for n in ("v_cabeca", "v_cabeca_cinza", "v_bloco", "v_mesa", "v_varetas", "caneta", "v_cabecote", "v_portico")
               if (SAIDA / "visor" / f"{n}.stl").exists()]
     cts, des = cotas(), {}
     for nome, sol in [*pecas.items(), ("cabecote", Compound([imp_caixa, imp_det, imp_carro]))]:
         des[nome] = dict(vistas=desenho(sol), cotas=cts.get(nome, []))
-    visor(list(pecas) + extras, informacoes(f"sai {sobra_esq:.1f} / {sobra_dir:.1f} mm das laterais"), des)
+    p_ide, d_ide = ideias()                                     # v6 em proposta: só visor e desenhos
+    conferir_ideias(p_ide)
+    for it in d_ide["itens"]:                                   # suporte da ideia pousado na doca D2
+        s = p_ide.get(f"i_{it['k']}_suporte")
+        it["doca"] = s is None or (Pos(XS[0], 0, 0) * s & pecas["base"]).volume < 0.01
+        if not it["doca"]:
+            print(f"AVISO ideia {it['k']}: o suporte bate nos postes da doca D2; escolhida, a doca precisa mudar")
+    tits = {k: v[0] for k, v in IDEIAS.items()}
+    for nome, sol in p_ide.items():
+        exportar(sol, nome, False)
+        k, peca = nome.split("_")[1:]
+        h, sai, v, pre = IDEIAS[k][1:5]
+        c = [["altura do bloco", _n(h)], ["caneta sai abaixo do bloco", _n(sai)],
+             ["furo da vareta", f"V de 90° na frente, largura Ø{_n(TRILHO_D + FOLGA_TRILHO)}" if v else f"Ø{_n(TRILHO_D + FOLGA_TRILHO)}"]]
+        if pre == "imas":
+            c.append(["ímãs de pré-carga", f"Ø{_n(IMA_D + FOLGA_IMA_D)} × {_n(IMA_H + FOLGA_IMA_H)} a x=±{_n(TRILHO_X)}; bloco z={_n(h / 2)}, placa z={_n(BRACO_H + LIFT_ESCRITA + h / 2)}"])
+        if pre == "elastico":
+            c.append(["postes do elástico", f"Ø{_n(POSTE_PRE_D)} a x=±{_n(X_POSTE_PRE)}, y={_n(POSTE_PRE_Y)}; curso {_n(CURSO)} + 3 de cada lado"])
+        des[nome] = dict(vistas=desenho(sol), cotas=c + ([["obs.", "modelo simplificado: sem roscas, pinos, ímãs da morsa e munhões"]] if peca == "suporte" else []),
+                         titulo=f"Ideia {tits[k]}: {'bloco' if peca == 'bloco' else 'suporte'}")
+    for nome, (tit, c) in TESTES_VISOR.items():                 # mesa 5_teste_folgas na aba Desenhos (como imprime: deitada)
+        if nome in testes:
+            exportar(DEITAR.get(nome, Rot(0, 0, 0)) * testes[nome], nome, False)
+            des[nome] = dict(vistas=desenho(DEITAR.get(nome, Rot(0, 0, 0)) * testes[nome]), cotas=c, titulo=f"Teste: {tit}")
+    visor(list(pecas) + extras + list(p_ide) + [n for n in TESTES_VISOR if n in testes], informacoes(f"sai {sobra_esq:.1f} / {sobra_dir:.1f} mm das laterais"), des, d_ide)
     print(f"ok: saida/{VAR}/" + (" e visor.html (as duas variantes)" if visor_unico() else " (gere a outra variante para o visor.html)"))
