@@ -103,7 +103,7 @@ export function alisarMm(t, sigma) {
   return simplificar(r.length > 4 ? alisar(r, sigma / 0.25) : r, 0.05);
 }
 // carimba traços (mm) numa máscara de w×h a pxmm, com a largura dada (mm)
-function carimbar(M, w, h, pxmm, t, largura) {
+export function carimbar(M, w, h, pxmm, t, largura) {
   const d = disco(Math.max(0, (largura * pxmm - 1) / 2));
   for (const [x, y] of reamostrar(t, 0.5 / pxmm)) {
     const cx = Math.round(x * pxmm - 0.5), cy = Math.round(y * pxmm - 0.5);

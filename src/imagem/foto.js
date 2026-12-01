@@ -2,14 +2,14 @@
 // "foto em gravura": contornos por Canny (claridade e cor) + tom em níveis chapados, cada nível somando uma direção de
 // hachura (como numa gravura). Uma caneta. Puro (sem DOM). Coordenadas em mm da imagem, y para baixo.
 import { caminhos, compr, fundirManchas, hachurar, tirarDegraus } from './raster.js';
-import { gauss, dilatar, alisarMm, regiaoDe, APAGAR } from './traco.js';
+import { gauss, dilatar, alisarMm, regiaoDe, carimbar, APAGAR } from './traco.js';
 
 export { APAGAR };
 export const PADRAO_FOTO = {
   brilho: 0, contraste: 0, suavizar: 0.3, realce: 0.4, // brilho/contraste em -1..1; suavizar em mm; realce: quanto a cor clareia o tom
   linhas: true, detalhe: 0.35, forte: 0.25, cor: 1, linhaMin: 3, // bordas (Canny): sigma em mm, força da borda forte (claridade/mm; a fraca é metade), peso da cor; traço mínimo em mm
   auto: true, papel: 0.4, // níveis automáticos: fração da foto que fica papel; o resto se divide em 3 níveis
-  niveis: [25, 45, 65], mancha: 6, espaco: 1.4, // níveis manuais: claridade (0–100) abaixo da qual cada nível entra; mancha mínima em mm²; espaço da hachura em mm
+  niveis: [25, 45, 65], mancha: 6, espaco: 1.4, folga: 0.5, // níveis manuais: claridade (0–100) abaixo da qual cada nível entra; mancha mínima em mm²; espaço da hachura e folga branca em volta do contorno, em mm
   caneta: 'preta',
 };
 
@@ -161,12 +161,15 @@ export function converterGravura(img, op, canetas, progresso = () => {}) {
   progresso(0.3);
   const rot = niveisDeTom(V, w, h, o, P, apagado), tom = [];
   progresso(0.45);
+  const linhas = o.linhas ? contornos(V, A, B, w, h, o, P, apagado) : [];
+  progresso(0.6);
+  // folga: a hachura não encosta no contorno, para a linha aparecer dentro da área escura (como numa gravura)
+  const livre = new Uint8Array(w * h);
+  if (o.folga > 0) for (const t of linhas) carimbar(livre, w, h, P, t, esp + 2 * o.folga);
   for (let k = 1; k <= 3; k++) {
-    const D = Float32Array.from(rot, (v) => (v >= k ? 1 : 0)), dmax = Math.min(0.95, esp / o.espaco);
+    const D = Float32Array.from(rot, (v, i) => (v >= k && !livre[i] ? 1 : 0)), dmax = Math.min(0.95, esp / o.espaco);
     if (D.some((d) => d)) tom.push(...hachurar(D.map((d) => d * dmax), w, h, P, { angulo: ANGULOS[(k - 1) % 4], esp, dmax, tipo: 'paralela' }).filter((t) => compr(t) >= 1.5)); // pedacinho na borda do nível é sujeira
   }
-  progresso(0.7);
-  const linhas = o.linhas ? contornos(V, A, B, w, h, o, P, apagado) : [];
   progresso(1);
   const camadas = [{ id: 'tom', caneta, personagem: null, ordem: 'otimizada', tracos: tom }, { id: 'linhas', caneta, personagem: null, ordem: 'otimizada', tracos: linhas }].filter((c) => c.tracos.length);
   return { camadas, grupos: [], avisos: [], largura: w / P, altura: h / P };
