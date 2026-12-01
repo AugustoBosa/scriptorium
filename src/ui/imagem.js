@@ -3,6 +3,7 @@
 import { PERFIS } from '../maquina/perfis.js';
 import { papel, CANETAS, BASE_CANETAS, chaveCaneta } from '../materiais/documento.js';
 import { PADRAO, TIPOS_HACHURA, amostra } from '../imagem/motor.js';
+import { PADRAO_TRACO } from '../imagem/traco.js';
 import { corDaMistura, niveis } from '../imagem/cor.js';
 import { ret } from '../geo.js';
 import * as pExportar from './exportar.js';
@@ -19,8 +20,9 @@ const caixaAmostra = [ret(0, 0, 24, 14)];
 
 export const conv0 = () => {
   const { pxmm, x, y, contorno, ...resto } = structuredClone(PADRAO);
-  return { ...resto, largura: 100, contorno };
+  return { ...resto, largura: 100, contorno, modo: 'cores', traco: { ...PADRAO_TRACO }, regioes: [] };
 };
+const pxmmDe = (cv) => cv.pxmm ?? (cv.modo === 'traco' ? 10 : 4); // traço pede mais pontos para a linha central
 
 const ROTULO_TIPO = { paralela: 'paralelas', cruzada: 'cruzada', ondulada: 'ondulada', pontilhado: 'tracejada', serpentina: 'serpentina (menos levantadas)' };
 const P = {
@@ -30,7 +32,7 @@ const P = {
     ajuda: 'Para fotos: borra um pouco antes de separar as cores e limpa mais as manchas. Desenhos e ilustrações ficam melhores desligado.' },
   pxmm: { chave: 'pxmm', nivel: 'avancado', tipo: 'opcao', rotulo: 'resolução', padrao: 4,
     ajuda: 'Pontos por milímetro usados na conversão. Mais pontos pegam detalhe fino, mas demoram mais.',
-    opcoes: [3, 4, 6, 8].map((v) => ({ valor: v, rotulo: `${v} px/mm` })) },
+    opcoes: [3, 4, 6, 8, 10].map((v) => ({ valor: v, rotulo: `${v} px/mm` })) },
   fundo: { chave: 'fundo', nivel: 'basico', tipo: 'marca', rotulo: 'fundo claro vira papel',
     ajuda: 'A cor mais clara da imagem (se for clara) fica sem hachura: o papel faz o papel dela. Desligue se o fundo tem uma cor que importa.' },
   mancha: { chave: 'mancha', nivel: 'basico', tipo: 'faixa', min: 0, max: 40, passo: 1, padrao: 4, unidade: 'mm²', rotulo: 'detalhe mínimo',
@@ -68,18 +70,37 @@ const P = {
     previa: (v) => { const t = [[0, 7], [8, 2], [16, 12], [24, 7]]; return { fundo: caixaAmostra, foco: Array.from({ length: v }, (_, k) => t.map(([x, y]) => [x, y + (k - (v - 1) / 2) * 0.28])) }; } },
   folga: { chave: 'folga', nivel: 'basico', tipo: 'faixa', min: 0, max: 2, passo: 0.1, padrao: 0.4, unidade: 'mm', rotulo: 'folga em volta',
     ajuda: 'Espaço em branco entre o contorno e as hachuras. Destaca o contorno e esconde pequenos erros de registro entre as cores.' },
+  modo: { chave: 'modo', nivel: 'basico', tipo: 'opcao', rotulo: 'tipo de imagem', padrao: 'cores',
+    ajuda: 'Desenho a traço: segue a linha central da tinta (bico de pena, caneta, gravura de linha). Cores e foto: separa áreas de cor e preenche com hachura.',
+    opcoes: [{ valor: 'traco', rotulo: 'desenho a traço' }, { valor: 'cores', rotulo: 'cores e foto' }] },
+  forte: { chave: 'forte', nivel: 'basico', tipo: 'faixa', min: 0.05, max: 0.8, passo: 0.01, padrao: PADRAO_TRACO.forte, rotulo: 'escuro da linha',
+    ajuda: 'Até que cinza (0 = preto, 1 = papel) a tinta sempre vira linha. Mais alto pega linhas mais claras.' },
+  fraco: { chave: 'fraco', nivel: 'avancado', tipo: 'faixa', min: 0.05, max: 0.9, passo: 0.01, padrao: PADRAO_TRACO.fraco, rotulo: 'linha que clareou',
+    ajuda: 'Tinta até este cinza entra só se encostar numa linha escura: emenda o traço que clareou sem pegar sujeira solta.' },
+  emenda: { chave: 'emenda', nivel: 'avancado', tipo: 'faixa', min: 0, max: 2, passo: 0.1, padrao: PADRAO_TRACO.emenda, unidade: 'mm', rotulo: 'emendar falhas',
+    ajuda: 'Falha menor que isto no meio de uma linha é fechada.' },
+  minTraco: { chave: 'minimo', nivel: 'basico', tipo: 'faixa', min: 0, max: 5, passo: 0.1, padrao: PADRAO_TRACO.minimo, unidade: 'mm', rotulo: 'traço mínimo',
+    ajuda: 'Traço mais curto que isto é sujeira ou hachura picada, e sai.' },
+  alisa: { chave: 'alisa', nivel: 'avancado', tipo: 'faixa', min: 0, max: 2, passo: 0.1, padrao: PADRAO_TRACO.alisa, unidade: 'mm', rotulo: 'alisar',
+    ajuda: 'Tira o tremor da linha. Mais alto deixa as curvas mais suaves e perde detalhe pequeno.' },
+  hachura: { chave: 'hachura', nivel: 'basico', tipo: 'marca', rotulo: 'riscos de sombra',
+    ajuda: 'Copia os riscos claros do original (a hachura de sombra do desenho), só onde há sombra e sem encostar nas linhas.' },
+  hachCinza: { chave: 'hachCinza', nivel: 'avancado', tipo: 'faixa', min: 0.3, max: 0.95, passo: 0.01, padrao: PADRAO_TRACO.hachCinza, rotulo: 'claro dos riscos',
+    ajuda: 'Até que cinza um risco claro conta como hachura de sombra.' },
+  olhos: { chave: 'olhos', nivel: 'basico', tipo: 'marca', rotulo: 'refazer olhos',
+    ajuda: 'Acha olhos (furo branco pequeno cercado de tinta grossa) e desenha o contorno e a pupila, que a linha central apagaria.' },
   minimo: { chave: 'minimo', nivel: 'avancado', tipo: 'faixa', min: 0.5, max: 10, passo: 0.5, padrao: 3, unidade: 'mm', rotulo: 'contorno mínimo',
     ajuda: 'Pedaços de contorno menores que isto são descartados (sujeira, granulação).' },
 };
 
 // <select> de caneta que acompanha o estojo (o controle() padrão fixa as opções ao montar)
-function seletorCaneta(rotulo, ler, gravar, aoMudar) {
+function seletorCaneta(rotulo, ler, gravar, aoMudar, extra = []) {
   const l = el('label', 'linha-campo', rotulo + ' '), s = el('select');
   s.addEventListener('change', () => { gravar(s.value); aoMudar(); });
   l.append(s);
   return { el: l, atualizar() {
     const ks = Object.keys(CANETAS), sig = ks.map((k) => k + CANETAS[k].nome).join('|');
-    if (s.dataset.sig !== sig) { s.replaceChildren(...ks.map((k) => new Option(CANETAS[k].nome, k))); s.dataset.sig = sig; }
+    if (s.dataset.sig !== sig) { s.replaceChildren(...extra.map(([v, r]) => new Option(r, v)), ...ks.map((k) => new Option(CANETAS[k].nome, k))); s.dataset.sig = sig; }
     s.value = ler();
   } };
 }
@@ -93,7 +114,7 @@ export function criar() {
   Object.assign(estado, pExportar.maquinaSalva());
   estado.pagina = papel('A5');
   trabalho.restaurar('imagem', estado);
-  estado.conv = { ...conv0(), ...estado.conv, contorno: { ...conv0().contorno, ...estado.conv.contorno } };
+  estado.conv = { ...conv0(), ...estado.conv, contorno: { ...conv0().contorno, ...estado.conv.contorno }, traco: { ...conv0().traco, ...estado.conv.traco } };
 
   // ---- conversão no worker: só roda quando a pessoa clica em Converter ----
   let worker = null, pedido = 0, chaveFeita = null, resultado = null, erro = null, calculando = false, progresso = 0, t0 = 0, pxFeito = 0;
@@ -106,7 +127,7 @@ export function criar() {
     const pg = estado.pagina, m = pg.margens, l = estado.conv.largura, a = (l * b.height) / b.width;
     return { x: m.esq + (pg.largura - m.esq - m.dir - l) / 2, y: m.topo + (pg.altura - m.topo - m.base - a) / 2, l, a };
   };
-  const grade = (b) => { const c = caixaDesenho(b), pxmm = estado.conv.pxmm ?? 4; return { c, pxmm, w: Math.max(8, Math.round(c.l * pxmm)), h: Math.max(8, Math.round(c.a * pxmm)) }; };
+  const grade = (b) => { const c = caixaDesenho(b), pxmm = pxmmDe(estado.conv); return { c, pxmm, w: Math.max(8, Math.round(c.l * pxmm)), h: Math.max(8, Math.round(c.a * pxmm)) }; };
   const chaveAtual = () => JSON.stringify([estado.img?.url.length, estado.img?.nome, estado.conv, estado.pagina, CANETAS]);
 
   // estimativa: tempo fixo + µs por pixel, aprendido das conversões feitas neste navegador
@@ -208,13 +229,105 @@ export function criar() {
         aoMudar();
       } catch (e) { $('erro').textContent = `Não foi possível abrir a imagem: ${e.message}`; }
     });
-    const itens = [ctrl(P.largura, c, aoMudar), ctrl(P.foto, c, aoMudar), controle(P.pxmm, { ler: () => c().pxmm ?? 4, gravar: (v) => { c().pxmm = v; }, ctx }, aoMudar)];
+    const itens = [ctrl(P.modo, c, aoMudar), ctrl(P.largura, c, aoMudar), ctrl(P.foto, c, aoMudar), controle(P.pxmm, { ler: () => pxmmDe(c()), gravar: (v) => { c().pxmm = v; }, ctx }, aoMudar)];
     div.append(arquivo, nome, mini, ...itens.map((i) => i.el));
     return () => {
       itens.forEach((i) => i.atualizar());
+      itens[2].el.hidden = c().modo === 'traco'; // "é uma foto" só vale para cores
       nome.textContent = estado.img ? estado.img.nome : 'Nenhuma imagem. Escolha um desenho, emblema ou foto (PNG, JPG…).';
       mini.hidden = !estado.img;
       if (estado.img && mini.src !== estado.img.url) mini.src = estado.img.url;
+    };
+  }
+
+  // painéis que só fazem sentido num dos modos (o motor ignora o outro)
+  const soNoModo = (div, modo) => { div.parentElement.hidden = c().modo !== modo; };
+  const tr = () => estado.conv.traco;
+
+  function montarTraco(div, _e, aoMudar) {
+    const itens = ['forte', 'fraco', 'emenda', 'minTraco', 'alisa', 'hachura', 'hachCinza', 'olhos'].map((k) => ctrl(P[k], tr, aoMudar));
+    const AUTO = [['auto', 'pela cor da tinta']], IGUAL = [['', 'igual às linhas']];
+    const linhas = seletorCaneta('caneta das linhas', () => tr().caneta, (v) => { tr().caneta = v; }, aoMudar, AUTO);
+    const hach = seletorCaneta('caneta dos riscos', () => tr().canetaHachura, (v) => { tr().canetaHachura = v; }, aoMudar, IGUAL);
+    const olho = seletorCaneta('caneta dos olhos', () => tr().canetaOlhos, (v) => { tr().canetaOlhos = v; }, aoMudar, IGUAL);
+    div.append(el('p', 'controle-nota', 'Segue a linha central da tinta. As regiões pintadas mandam na caneta; fora delas valem as escolhas abaixo.'),
+      ...itens.map((i) => i.el), linhas.el, hach.el, olho.el);
+    return () => {
+      soNoModo(div, 'traco');
+      itens.forEach((i) => i.atualizar()); linhas.atualizar(); hach.atualizar(); olho.atualizar();
+      itens[6].el.hidden = hach.el.hidden = !tr().hachura;
+      olho.el.hidden = !tr().olhos;
+    };
+  }
+
+  // regiões: a pessoa pinta áreas da imagem e escolhe a caneta de cada uma (pinceladas [u, v, raio] em 0..1 da largura)
+  function montarRegioes(div, _e, aoMudar) {
+    const rg = () => (c().regioes ??= []);
+    const novaRegiao = () => { rg().push({ caneta: Object.keys(CANETAS)[0], mais: [], menos: [] }); ativa = rg().length - 1; };
+    let ativa = 0, borracha = false, raio = 0.02, foto = null, fotoDe = null;
+    const tela = el('canvas', 'im-regioes'); tela.setAttribute('aria-label', 'Imagem para pintar regiões');
+    const g = tela.getContext('2d');
+    const lista = el('div', 'im-lista-regioes'), fer = el('div', 'im-ferramentas');
+    const bPincel = botao('Pincel', () => { borracha = false; atualizarFer(); }), bBorracha = botao('Borracha', () => { borracha = true; atualizarFer(); });
+    const tam = el('input'); tam.type = 'range'; tam.min = 0.005; tam.max = 0.08; tam.step = 0.005; tam.value = raio; tam.setAttribute('aria-label', 'Tamanho do pincel');
+    tam.addEventListener('input', () => { raio = Number(tam.value); });
+    fer.append(bPincel, bBorracha, el('span', 'controle-nota', 'tamanho'), tam);
+    const atualizarFer = () => { bPincel.setAttribute('aria-pressed', String(!borracha)); bBorracha.setAttribute('aria-pressed', String(borracha)); };
+    atualizarFer();
+    const nova = botao('Nova região', () => { novaRegiao(); aoMudar(); });
+    div.append(el('p', 'controle-nota', 'Pinte uma área e escolha a caneta dela: tudo o que estiver dentro sai nessa caneta. Onde duas se cruzam, ganha a de baixo na lista.'), fer, tela, lista, nova);
+
+    function desenhar() {
+      tela.hidden = !estado.img;
+      if (!estado.img) return;
+      if (fotoDe !== estado.img.url) { fotoDe = estado.img.url; foto = new Image(); foto.onload = desenhar; foto.src = estado.img.url; return; }
+      if (!foto.complete || !foto.naturalWidth) return;
+      const W = 600, H = Math.round((W * foto.naturalHeight) / foto.naturalWidth);
+      if (tela.width !== W || tela.height !== H) { tela.width = W; tela.height = H; }
+      g.globalAlpha = 1; g.drawImage(foto, 0, 0, W, H);
+      for (const r of rg()) {
+        if (!CANETAS[r.caneta]) continue;
+        const o = new OffscreenCanvas(W, H), q = o.getContext('2d');
+        q.fillStyle = CANETAS[r.caneta].cor;
+        for (const [u, v, rr] of r.mais) { q.beginPath(); q.arc(u * W, v * H, rr * W, 0, 7); q.fill(); }
+        q.globalCompositeOperation = 'destination-out';
+        for (const [u, v, rr] of r.menos) { q.beginPath(); q.arc(u * W, v * H, rr * W, 0, 7); q.fill(); }
+        g.globalAlpha = 0.45; g.drawImage(o, 0, 0);
+      }
+      g.globalAlpha = 1;
+    }
+    let pintando = false, ultimo = null;
+    const pincelar = (ev) => {
+      const r = rg()[ativa], b = tela.getBoundingClientRect(), u = (ev.clientX - b.left) / b.width, v = (ev.clientY - b.top) / b.height;
+      if (!r || (ultimo && Math.hypot(u - ultimo[0], v - ultimo[1]) < raio / 3)) return;
+      ultimo = [u, v];
+      (borracha ? r.menos : r.mais).push([+u.toFixed(4), +v.toFixed(4), raio]);
+      desenhar();
+    };
+    tela.addEventListener('pointerdown', (ev) => {
+      if (!rg()[ativa]) novaRegiao();
+      pintando = true; ultimo = null; tela.setPointerCapture?.(ev.pointerId); pincelar(ev);
+    });
+    tela.addEventListener('pointermove', (ev) => { if (pintando) pincelar(ev); });
+    const parar = () => { if (pintando) { pintando = false; aoMudar(); } };
+    tela.addEventListener('pointerup', parar); tela.addEventListener('pointercancel', parar);
+
+    let sig = '';
+    return () => {
+      soNoModo(div, 'traco');
+      desenhar();
+      const s = JSON.stringify([rg().map((r) => r.caneta), ativa, Object.keys(CANETAS)]);
+      if (s === sig) return;
+      sig = s;
+      lista.replaceChildren(...rg().map((r, k) => {
+        const linha = el('div', 'im-regiao');
+        const sel = el('input'); sel.type = 'radio'; sel.name = 'regiao-ativa'; sel.checked = k === ativa; sel.setAttribute('aria-label', `Pintar a região ${k + 1}`);
+        sel.addEventListener('change', () => { ativa = k; aoMudar(); });
+        const cs = seletorCaneta(`região ${k + 1}`, () => r.caneta, (v) => { r.caneta = v; }, aoMudar);
+        cs.atualizar();
+        linha.append(sel, cs.el, botao('×', () => { rg().splice(k, 1); ativa = Math.max(0, Math.min(ativa, rg().length - 1)); aoMudar(); }, `Apagar a região ${k + 1}`));
+        return linha;
+      }));
     };
   }
 
@@ -260,6 +373,7 @@ export function criar() {
     div.append(...itens.map((i) => i.el), el('h3', null, 'Cores da imagem'), tabela, paleta);
     let sigPaleta = '';
     return () => {
+      soNoModo(div, 'cores');
       itens.forEach((i) => i.atualizar());
       const gs = (resultado?.grupos ?? []).slice().sort((a, b) => b.area - a.area);
       tabela.replaceChildren(...(gs.length ? gs.map((g) => {
@@ -289,7 +403,7 @@ export function criar() {
   function montarHachura(div, _e, aoMudar) {
     const itens = [ctrl(P.tipo, c, aoMudar), ctrl(P.angulo, c, aoMudar), ctrl(P.sombrear, c, aoMudar)];
     div.append(...itens.map((i) => i.el));
-    return () => itens.forEach((i) => i.atualizar());
+    return () => { soNoModo(div, 'cores'); itens.forEach((i) => i.atualizar()); };
   }
 
   function montarContorno(div, _e, aoMudar) {
@@ -298,6 +412,7 @@ export function criar() {
     const resto = ['regioes', 'linhas', 'bordas', 'passadas', 'folga', 'limiar', 'sensib', 'minimo'].map((k) => ctrl(P[k], cc, aoMudar));
     div.append(lig.el, caneta.el, ...resto.map((i) => i.el));
     return () => {
+      soNoModo(div, 'cores');
       lig.atualizar(); caneta.atualizar(); resto.forEach((i) => i.atualizar());
       caneta.el.hidden = !cc().ligado;
       resto.forEach((i) => { i.el.hidden = !cc().ligado; });
@@ -309,6 +424,8 @@ export function criar() {
     grupos: [
       { titulo: 'Imagem', aberto: true, montar: montarImagem },
       { titulo: 'Canetas', montar: montarCanetas },
+      { titulo: 'Traço', montar: montarTraco },
+      { titulo: 'Regiões', montar: montarRegioes },
       { titulo: 'Cores e paleta', montar: montarCores },
       { titulo: 'Hachura', montar: montarHachura },
       { titulo: 'Contorno', montar: montarContorno },

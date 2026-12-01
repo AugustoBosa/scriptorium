@@ -97,3 +97,48 @@ test('8 px/mm: contornos fechados curtos não quebram; o progresso sobe até 1',
   assert.ok(r.camadas.length > 0);
   assert.ok(fr.every((f, i) => i === 0 || f >= fr[i - 1]) && fr.at(-1) === 1, `progresso: ${fr}`);
 });
+
+// ---- modo traço (desenho a tinta → linha central) ----
+const traco = (img, extra = {}) => converter(img, { pxmm: 10, modo: 'traco', canetas: ['preta', 'vermelha', 'azul'], ...extra, traco: { hachura: false, ...extra.traco } }, canetas);
+const todos = (r) => r.camadas.flatMap((c) => c.tracos);
+
+test('traço: linha grossa vira um traço só, na linha central, aberto', () => {
+  const r = traco(imagem(200, 100, (x, y) => (y >= 47 && y < 53 && x >= 20 && x < 180 ? [20, 20, 20] : [255, 255, 255])));
+  const ts = todos(r);
+  assert.equal(ts.length, 1);
+  const [x0, y0, x1, y1] = caixa(ts);
+  assert.ok(Math.abs(y0 - 5) < 0.2 && Math.abs(y1 - 5) < 0.2, `fora do centro: ${y0} ${y1}`);
+  assert.ok(x0 < 3 && x1 > 17, `curto: ${x0} ${x1}`);
+  assert.notDeepEqual(ts[0][0], ts[0].at(-1)); // não fecha um laço que não existe
+});
+
+test('traço: histerese emenda o trecho que clareou e ignora risco claro solto', () => {
+  const cor = (x, y) => {
+    if (y >= 28 && y < 34 && x >= 20 && x < 180) return x > 90 && x < 110 ? [76, 76, 76] : [20, 20, 20]; // forte com meio fraco
+    if (y >= 68 && y < 74 && x >= 20 && x < 180) return [76, 76, 76]; // só fraco
+    return [255, 255, 255];
+  };
+  const ts = todos(traco(imagem(200, 100, cor)));
+  assert.equal(ts.length, 1);
+  assert.ok(ts[0].every(([, y]) => y < 5));
+});
+
+test('traço: cor automática pela tinta e região pintada que corta o traço', () => {
+  const duas = imagem(200, 100, (x, y) => (x >= 20 && x < 180 ? (y >= 28 && y < 32 ? [190, 30, 30] : y >= 68 && y < 72 ? [30, 60, 140] : [255, 255, 255]) : [255, 255, 255]));
+  const r = traco(duas, { traco: { caneta: 'auto' } });
+  assert.deepEqual(r.camadas.map((c) => c.caneta).sort(), ['azul', 'vermelha']);
+  // região na metade direita, caneta preta: corta as duas linhas no meio
+  const reg = traco(duas, { traco: { caneta: 'auto' }, regioes: [{ caneta: 'preta', mais: Array.from({ length: 30 }, (_, k) => [0.55 + (k % 6) * 0.1, 0.1 + Math.floor(k / 6) * 0.2, 0.12]) }] });
+  const preta = reg.camadas.find((c) => c.caneta === 'preta').tracos, verm = reg.camadas.find((c) => c.caneta === 'vermelha').tracos;
+  assert.equal(preta.length, 2);
+  assert.ok(caixa(verm)[2] < 9.5 && caixa(preta)[0] > 8 && Math.abs(caixa(verm)[2] - caixa(preta)[0]) < 0.3, `corte: ${caixa(verm)} | ${caixa(preta)}`); // as duas se encontram na borda
+});
+
+test('traço: olho (furo pequeno cercado de tinta grossa) ganha contorno e pupila na caneta dos olhos', () => {
+  const olho = (x, y) => { const d = Math.hypot(x - 50, y - 50), p = Math.hypot(x - 50, y - 41); return (d < 24 && d >= 8.5) || p < 3 ? [15, 15, 15] : [255, 255, 255]; };
+  const r = traco(imagem(100, 100, olho), { traco: { caneta: 'preta', canetaOlhos: 'vermelha' } });
+  const v = r.camadas.find((c) => c.caneta === 'vermelha');
+  assert.ok(v && v.tracos.length >= 2, 'sem olho');
+  const [x0, y0, x1, y1] = caixa(v.tracos);
+  assert.ok(Math.abs((x0 + x1) / 2 - 5) < 0.5 && Math.abs((y0 + y1) / 2 - 5) < 0.6, `olho fora do lugar: ${[x0, y0, x1, y1]}`);
+});
