@@ -7,7 +7,8 @@ test-results/
 playwright-report/
 .superpowers/
 
-ilustracoes/*/saida/
+# ilustrações e fotos de teste: só no computador, nunca no GitHub
+ilustracoes/
 .impeccable/questions/
 
 # interno (não publicar)
