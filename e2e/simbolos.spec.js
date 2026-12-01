@@ -21,3 +21,18 @@ test('símbolos: trocar o modelo muda a folha-chave e fica salvo no personagem',
   await page.locator('.codigos details[open] select').nth(1).selectOption('lados')
   await expect.poll(() => page.locator('#previa g[data-camada="sigilo"]').innerHTML()).not.toBe(colar)
 })
+
+test('frases livres: 4 frases desenham 4 sigilos ou mais, com legendas', async ({ page }) => {
+  await page.goto('index.html#simbolos')
+  await page.waitForSelector('#previa svg')
+  await secao(page, 'Conteúdo')
+  await page.locator('#grupos details[open] select').first().selectOption('frases')
+  await page.locator('#grupos details[open] textarea').fill('um\ndois\ntrês\nquatro')
+  await expect.poll(() => page.locator('#previa g[data-camada="sigilos"] path').count()).toBeGreaterThanOrEqual(4)
+  await expect(page.locator('#previa g[data-camada="legendas"] path').first()).toBeAttached()
+})
+
+test('a rota antiga #sigilos leva a #simbolos', async ({ page }) => {
+  await page.goto('index.html#sigilos')
+  await page.waitForURL(/#simbolos$/)
+})

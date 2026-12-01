@@ -8,7 +8,6 @@ import { ret } from '../geo.js';
 import { comporCarta } from '../materiais/carta.js';
 import { comporLivro } from '../materiais/livro.js';
 import { comporGrimorio } from '../materiais/scroll.js';
-import { comporSigilos } from '../materiais/sigilos.js';
 import { comporChave } from '../materiais/chave.js';
 import { dePreset } from '../arcano/presets.js';
 import { EXEMPLOS } from '../materiais/exemplos.js';
@@ -41,8 +40,6 @@ const OFICINAS = [
   ['magias', 'Magias', 'Pergaminhos avulsos ou um grimório corrido.',
     (ctx) => comporGrimorio([MAGIA], { ...ctx, fontes: { ...ctx.fontes, arcano: gerarAlfabeto({ seed: 1, curva: 0.4, complexidade: 0.5 }) },
       maoArcana: { ...NEUTRA, base: [{ fonte: 'arcano', peso: 1 }], seed: 1 }, sigilos: {}, seed: 1 }, { papel: papel('A7'), tamanho: 3, completo: 'nao' })],
-  ['sigilos', 'Sigilos', 'Frases viram selos e círculos mágicos.',
-    (ctx) => comporSigilos('luz\nmar\nsol\nlua', ctx, { papel: papel('A7'), tipo: 'selo', colunas: 2, legendas: true, seed: 1 })],
   ['simbolos', 'Símbolos', 'Seu sistema de escrita mágica: escola, nível e a magia viram sigilo.',
     (ctx) => comporChave([{ ...MAGIA, escola: 'V', mec: 'Res. DES · 8d6 fogo' }, { ...MAGIA, id: 'escudo', nome: 'Escudo', nivel: 1, escola: 'A', alcance: 'Pessoal', duracao: '1 rodada', mec: '' }], dePreset('colar'), ctx, { papel: papel('A7'), colunas: 2, tamanhoLegenda: 2 })],
   ['imagem', 'Imagem', 'Desenhos e fotos viram hachuras coloridas com as suas canetas.', miniImagem],

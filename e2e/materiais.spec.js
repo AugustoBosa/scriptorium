@@ -31,13 +31,6 @@ test('livro: texto longo gera 3 páginas ou mais', async ({ page }) => {
   await expect(page.locator('#previa g[data-camada="paginacao"]')).toBeAttached()
 })
 
-test('sigilos: 4 frases desenham 4 sigilos ou mais com legendas', async ({ page }) => {
-  await abrir(page, 'sigilos')
-  await page.locator('#frases').fill('um\ndois\ntrês\nquatro')
-  await expect.poll(() => page.locator('#previa g[data-camada="sigilos"] path').count()).toBeGreaterThanOrEqual(4)
-  await expect(page.locator('#previa g[data-camada="legendas"] path').first()).toBeAttached()
-})
-
 test('trocar de oficina não perde a variação das magias', async ({ page }) => {
   await page.addInitScript(() => {
     const mao = { base: [{ fonte: 'EMSDelight', peso: 1 }], inclinacao: 0, largura: 1, altura: 1, espacamento: 0, espacoPalavra: 0, idio: 0, pressa: 0, capricho: 1, tremor: 0, queda: 0, compressao: 1, variacao: 0, desleixo: 0, seed: 1 }
@@ -57,14 +50,6 @@ test('trocar de oficina não perde a variação das magias', async ({ page }) =>
   expect(await sel.evaluate((s) => s.selectedOptions[0].textContent)).toBe(outra)
 })
 
-test('sigilos: complexidade muda o SVG da prévia (tipo círculo)', async ({ page }) => {
-  await abrir(page, 'sigilos')
-  await page.locator('#painel .controle[data-chave="tipoSigilo"] select').selectOption({ label: 'círculo' })
-  await page.locator('#grupos summary', { hasText: /^Tradição$/ }).click()
-  const antes = await page.locator('#previa').innerHTML()
-  await page.locator('#painel .controle[data-chave="complexidade"] input').fill('0.9')
-  await expect.poll(() => page.locator('#previa').innerHTML()).not.toBe(antes)
-})
 
 test('livro: marcação da Carta não vira texto literal', async ({ page }) => {
   await abrir(page, 'livro')

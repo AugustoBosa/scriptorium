@@ -1,4 +1,4 @@
-// Painéis e composição dos materiais novos (M20): carta, livro e folha de sigilos. O shell (app.js) monta os grupos.
+// Painéis e composição dos materiais novos (M20): carta e livro. O shell (app.js) monta os grupos.
 import { resolver, validar, escritaDe, notasDe } from '../personagem.js';
 import { amostra } from '../layout.js';
 import { CANETAS } from '../materiais/documento.js';
@@ -6,19 +6,15 @@ import { comporCarta, PRESETS, PARAMS as PARAMS_CARTA } from '../materiais/carta
 import { trocarExemplo, aplicarVisual } from '../materiais/exemplos.js';
 import { parsearNotas, posicionarNota, LADOS, PARAMS as PARAMS_NOTAS } from '../materiais/notas.js';
 import { comporLivro, PARAMS as PARAMS_LIVRO } from '../materiais/livro.js';
-import { comporSigilos, PARAMS as PARAMS_SIG } from '../materiais/sigilos.js';
-import { PARAMS as PARAMS_METODO } from '../arcano/sigilo.js';
-import { PARAMS as PARAMS_ALF } from '../arcano/alfabeto.js';
 import { controle, dica, ligar } from './controle.js';
 import { lerPersonagens as salvos } from './util.js';
 
 // Um mapa por módulo: 'faixa' existe em carta.js e em circulo.js, então nunca se junta PARAMS de módulos diferentes.
 const mapa = (ps) => Object.fromEntries(ps.map((p) => [p.chave, p]));
-const PC = mapa(PARAMS_CARTA), PN = mapa(PARAMS_NOTAS), PL = mapa(PARAMS_LIVRO), PS = mapa(PARAMS_SIG), PM = mapa(PARAMS_METODO), PA = mapa(PARAMS_ALF);
+const PC = mapa(PARAMS_CARTA), PN = mapa(PARAMS_NOTAS), PL = mapa(PARAMS_LIVRO);
 
 export const carta0 = () => ({ tipo: 'anotacao', marginalia: 'direita', faixa: 0.3, conector: 'linha', espontaneo: 0, canetaNotas: 'vermelha', personagemNotas: '' });
 export const livro0 = () => ({ titulo: '', inicio: 1, numeracao: true, reclamo: true, rubrica: true, capitularLivro: 'nenhuma', bordaLivro: 'nenhuma' });
-export const sigilos0 = () => ({ frases: 'abracadabra\nluz da lua\nsol\nmar e céu', tipo: 'selo', metodo: 'kamea', colunas: 3, legendas: true, caneta: 'preta' });
 
 
 const ctxDe = (estado) => () => {
@@ -77,11 +73,6 @@ export function comporEscrita(estado, variacao) {
   return comporCarta(estado.texto, ctx, { ...base, tipo: c.tipo, marginalia: c.marginalia, faixa: c.faixa, conector: c.conector, espontaneo: c.espontaneo, canetaNotas: c.canetaNotas, ...gesto });
 }
 
-export function comporDeSigilos(estado) {
-  const s = estado.sig, p = estado.pagina;
-  const ctx = { fontes: estado.fontes, mao: resolver(estado.personagem, estado.variacao || null) };
-  return comporSigilos(s.frases, ctx, { papel: p, tipo: s.tipo, metodo: s.metodo, colunas: s.colunas, legendas: s.legendas, caneta: s.caneta, seed: estado.estilo.seed, complexidade: estado.estilo.complexidade });
-}
 
 // ---- painéis ----
 const MARCACAO = [
@@ -147,21 +138,3 @@ export function montarLivro(div, estado, aoMudar) {
   return juntar(div, [...campos, ...cs]);
 }
 
-export function montarSigilos(div, estado, aoMudar) {
-  const s = estado.sig, ctx = ctxDe(estado);
-  const frases = el('textarea', { id: 'frases', rows: 5 });
-  frases.addEventListener('input', () => { s.frases = frases.value; aoMudar(); });
-  const de = (def, ler, gravar) => controle(def, { ler, gravar, ctx }, aoMudar);
-  const caneta = opcao('caneta', 'Caneta dos sigilos', 'Cor da caneta que desenha os sigilos.', CANETA_OPS, () => s.caneta, (v) => { s.caneta = v; },
-    (v, x) => x.escrever(x.mao, 'sigilo', { tamanho: 6 }), aoMudar, ctx);
-  const atualizar = juntar(div, [
-    de(PS.tipoSigilo, () => s.tipo, (v) => { s.tipo = v; }), de(PM.metodo, () => s.metodo, (v) => { s.metodo = v; }),
-    de(PS.colunasGrade, () => s.colunas, (v) => { s.colunas = v; }), de(PS.legendas, () => s.legendas, (v) => { s.legendas = v; }), caneta,
-  ], [rotulado('Frases (uma por linha)', frases)]);
-  return () => { if (frases.value !== s.frases) frases.value = s.frases; atualizar(); };
-}
-
-export function montarTradicao(div, estado, aoMudar) {
-  const ctx = ctxDe(estado);
-  return juntar(div, ['seed', 'complexidade'].map((k) => controle(PA[k], ligar(() => estado.estilo, k, ctx), aoMudar)));
-}

@@ -28,11 +28,11 @@ import { montarColeta, comporDeColeta, coleta0 } from './letra.js';
 import * as trabalho from './trabalho.js';
 import { NOMES_OFICINA } from './util.js';
 
-const OFICINAS = { carta: 'escrita', livro: 'escrita', magias: 'grimorio', sigilos: 'sigilos', simbolos: 'simbolos', letra: 'coleta', imagem: 'imagem' };
+const OFICINAS = { carta: 'escrita', livro: 'escrita', magias: 'grimorio', simbolos: 'simbolos', letra: 'coleta', imagem: 'imagem' };
 const ANTIGAS = { scroll: true, grimorio: false }; // rota antiga → porPagina em #magias
 const PAGINAS = { inicio: montarInicio, personagens: montarPersonagens, biblioteca: montarBiblioteca, ficha: montarFicha };
 const NOMES = { inicio: 'Início', personagens: 'Personagens', biblioteca: 'Biblioteca', ficha: 'Criar personagem', ...NOMES_OFICINA };
-const VAZIO = { magias: 'Escolha uma magia na lista.', carta: 'Escreva o texto no painel Texto.', livro: 'Escreva o texto no painel Texto.', sigilos: 'Escreva as frases no painel.', simbolos: 'Sem magias de amostra: importe um magias.json na oficina Magias.', letra: 'Nada para plotar.', imagem: 'Escolha uma imagem no painel Imagem e clique em Converter.' };
+const VAZIO = { magias: 'Escolha uma magia na lista.', carta: 'Escreva o texto no painel Texto.', livro: 'Escreva o texto no painel Texto.', simbolos: 'Sem magias de amostra: importe um magias.json na oficina Magias.', letra: 'Nada para plotar.', imagem: 'Escolha uma imagem no painel Imagem e clique em Converter.' };
 const COMPARTILHADAS = ['fontes', 'nomesFontes', 'personagem', 'perfilNome', 'perfil', 'otimizar', 'trajeto', 'mesa'];
 const $ = (id) => document.getElementById(id);
 
@@ -82,30 +82,6 @@ function criarEscrita() {
   };
 }
 
-function criarSigilos() {
-  const estado = {
-    paginaNome: 'A6', variacao: 'normal', estilo: { seed: 1, curva: 0.4, complexidade: 0.5 }, sig: pMat.sigilos0(),
-    personagem: novoPersonagem(), fontes: {}, perfil: structuredClone(PERFIS.megaS), perfilNome: 'megaS', otimizar: true, trajeto: false, paginaAtual: 0,
-  };
-  try { pPersonagem.restaurar(estado); } catch { /* usa personagem novo */ }
-  Object.assign(estado, pExportar.maquinaSalva()); // última máquina escolhida
-  estado.pagina = papel('A6');
-  trabalho.restaurar('sigilos', estado);
-  return {
-    estado,
-    grupos: [
-      { titulo: 'Personagem', montar: pPersonagem.montar },
-      { titulo: 'Sigilos', aberto: true, montar: pMat.montarSigilos },
-      { titulo: 'Papel', montar: pTexto.montarSoPapel },
-      { titulo: 'Tradição', montar: pMat.montarTradicao },
-      { titulo: 'Máquina', nivel: 'avancado', montar: pExportar.montar },
-    ],
-    entrar() {},
-    compor: () => pMat.comporDeSigilos(estado),
-    barra: pExportar.montarBarra,
-  };
-}
-
 function criarColeta() {
   const estado = {
     paginaNome: 'A5', variacao: 'normal', col: coleta0(),
@@ -127,7 +103,7 @@ function criarColeta() {
   };
 }
 
-const FABRICAS = { escrita: criarEscrita, grimorio: criarGrimorio, sigilos: criarSigilos, simbolos: criarSimbolos, coleta: criarColeta, imagem: criarImagem };
+const FABRICAS = { escrita: criarEscrita, grimorio: criarGrimorio, simbolos: criarSimbolos, coleta: criarColeta, imagem: criarImagem };
 const insts = {}; // nome → instância
 const vistas = new Map(); // instância → { detalhes, barra, atualizar: [] }
 let atual = null, fontesCarregadas = null, ticket = 0, vindoDePagina = false, porPaginaPedido = null, materialAberto = false;
@@ -235,6 +211,7 @@ function montarVista(inst) {
 async function rotear() {
   if (!fontesCarregadas) return;
   const id = location.hash.slice(1), minha = ++ticket;
+  if (id === 'sigilos') { location.replace('#simbolos'); return; } // oficina fundida em Símbolos (frases livres)
   if (id in ANTIGAS) { porPaginaPedido = ANTIGAS[id]; location.replace('#magias'); return; }
   if (!OFICINAS[id] && !PAGINAS[id]) { location.replace('#inicio'); return; }
   const marcar = () => {

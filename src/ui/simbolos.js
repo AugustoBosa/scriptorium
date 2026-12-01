@@ -8,6 +8,8 @@ import { completar, gravarEm, CAMPOS, MODOS, TIPOS_ANEL, PARAMS } from '../arcan
 import { PRESETS, dePreset } from '../arcano/presets.js';
 import { sistemaDe, sugerirSistema } from '../ficha/simbolos.js';
 import { comporChave, amostraVariada } from '../materiais/chave.js';
+import { comporSigilos, PARAMS as PARAMS_SIG } from '../materiais/sigilos.js';
+import { PARAMS as PARAMS_METODO } from '../arcano/sigilo.js';
 import * as pPersonagem from './personagem.js';
 import * as pExportar from './exportar.js';
 import { montarSoPapel } from './texto.js';
@@ -27,6 +29,7 @@ const AJUDA_MODO = {
   marca: 'Uma marca na borda, na posição do valor; componentes marcam cada letra presente.',
 };
 const PP = Object.fromEntries(PARAMS.map((p) => [p.chave, p]));
+const PS = Object.fromEntries(PARAMS_SIG.map((p) => [p.chave, p])), PM = PARAMS_METODO.find((p) => p.chave === 'metodo');
 const obter = (s, [a, b]) => s[a]?.[b];
 
 function rotulado(texto, campo, ajuda) {
@@ -54,6 +57,7 @@ function numero(valor, min, max, passo, aoTrocar) {
 export function criar() {
   const estado = {
     magias: [], amostra: { modo: 'variada', n: 9, colunas: 3 },
+    frases: { texto: 'abracadabra\nluz da lua\nsol\nmar e céu', tipo: 'selo', metodo: 'kamea', legendas: true },
     paginaNome: 'A5', variacao: 'normal', personagem: novoPersonagem(), fontes: {},
     perfil: structuredClone(PERFIS.megaS), perfilNome: 'megaS', otimizar: true, trajeto: false, paginaAtual: 0,
   };
@@ -210,14 +214,26 @@ export function criar() {
     };
   }
 
-  // ---------- Amostras da folha-chave ----------
+  // ---------- Conteúdo da folha: magias de amostra ou frases livres ----------
   function painelAmostras(div, _e, aoMudar) {
-    const a = estado.amostra;
-    const modo = selecao([['variada', 'variada (duas por escola)'], ['grimorio', 'magias escolhidas no Grimório']], a.modo, (v) => { a.modo = v; aoMudar(); });
+    const a = estado.amostra, f = estado.frases;
+    const modo = selecao([['variada', 'magias: duas por escola'], ['grimorio', 'magias escolhidas no Grimório'], ['frases', 'frases livres']], a.modo, (v) => { a.modo = v; aoMudar(); });
     const n = numero(a.n, 1, 24, 1, (v) => { a.n = v; aoMudar(); });
     const col = numero(a.colunas, 1, 5, 1, (v) => { a.colunas = v; aoMudar(); });
-    div.append(rotulado('Magias', modo), rotulado('Quantas', n), rotulado('Colunas', col));
-    return () => { modo.value = a.modo; n.value = a.n; col.value = a.colunas; };
+    const txt = el('textarea');
+    txt.rows = 5;
+    txt.addEventListener('input', () => { f.texto = txt.value; aoMudar(); });
+    const de = (def, k) => controle(def, { ler: () => f[k], gravar: (v) => { f[k] = v; }, ctx }, aoMudar);
+    const livres = [de(PS.tipoSigilo, 'tipo'), de(PM, 'metodo'), de(PS.legendas, 'legendas')];
+    const lblN = rotulado('Quantas', n), lblTxt = rotulado('Frases (uma por linha)', txt);
+    div.append(rotulado('Conteúdo', modo, 'Magias: a folha-chave do sistema, um sigilo por magia. Frases livres: cada frase vira um selo, sigilo ou círculo, sem ligação com o sistema.'), lblN, lblTxt, ...livres.map((c) => c.el), rotulado('Colunas', col));
+    return () => {
+      const fr = a.modo === 'frases';
+      modo.value = a.modo; n.value = a.n; col.value = a.colunas;
+      lblN.hidden = fr; lblTxt.hidden = !fr;
+      livres.forEach((c) => { c.el.hidden = !fr; if (fr) c.atualizar(); });
+      if (txt.value !== f.texto) txt.value = f.texto;
+    };
   }
 
   let primeira = true;
@@ -231,7 +247,7 @@ export function criar() {
       { titulo: 'Nome da magia', montar: grupoParams(['modoNome', 'escalaNome']) },
       { titulo: 'Molduras', montar: painelMolduras },
       { titulo: 'Traço do personagem', montar: grupoParams(['complexidade', 'ornamento', 'firmeza']) },
-      { titulo: 'Amostras', montar: painelAmostras },
+      { titulo: 'Conteúdo', montar: painelAmostras },
       { titulo: 'Papel', montar: montarSoPapel },
       { titulo: 'Máquina', nivel: 'avancado', montar: pExportar.montar },
     ],
@@ -241,7 +257,9 @@ export function criar() {
       try { const r = await fetch('dados/magias.json'); if (r.ok) estado.magias = await r.json(); } catch { /* sem dados no servidor */ }
       if (!estado.magias.length) estado.magias = (await armazem.ler('magias')) ?? [];
     },
-    compor: () => comporChave(amostras(), sistema(), ctx(), { papel: estado.pagina, colunas: estado.amostra.colunas, seed: 1 }),
+    compor: () => (estado.amostra.modo === 'frases'
+      ? comporSigilos(estado.frases.texto, ctx(), { papel: estado.pagina, colunas: estado.amostra.colunas, tipo: estado.frases.tipo, metodo: estado.frases.metodo, legendas: estado.frases.legendas, seed: 1 })
+      : comporChave(amostras(), sistema(), ctx(), { papel: estado.pagina, colunas: estado.amostra.colunas, seed: 1 })),
     barra: pExportar.montarBarra,
   };
 }
