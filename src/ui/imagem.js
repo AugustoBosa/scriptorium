@@ -1,5 +1,5 @@
 // Oficina Imagem: uma imagem (desenho ou foto) vira hachuras por caneta + contorno. A conversão roda num Web Worker;
-// a prévia mostra o último resultado enquanto o próximo calcula. Saída: uma camada por caneta (um G-code por cor).
+// só roda no botão Converter (com estimativa de tempo e barra de progresso). Saída: uma camada por caneta (um G-code por cor).
 import { PERFIS } from '../maquina/perfis.js';
 import { papel, CANETAS, BASE_CANETAS, chaveCaneta } from '../materiais/documento.js';
 import { PADRAO, TIPOS_HACHURA, amostra } from '../imagem/motor.js';
@@ -95,9 +95,9 @@ export function criar() {
   trabalho.restaurar('imagem', estado);
   estado.conv = { ...conv0(), ...estado.conv, contorno: { ...conv0().contorno, ...estado.conv.contorno } };
 
-  // ---- conversão no worker ----
-  let worker = null, pedido = 0, chaveFeita = null, resultado = null, erro = null, calculando = false, avisar = () => {}, timer = 0;
-  let bitmap = null, bitmapDe = null;
+  // ---- conversão no worker: só roda quando a pessoa clica em Converter ----
+  let worker = null, pedido = 0, chaveFeita = null, resultado = null, erro = null, calculando = false, progresso = 0, t0 = 0, pxFeito = 0;
+  let bitmap = null, bitmapDe = null, lendo = null, avisar = () => {};
   const lerBitmap = async () => {
     if (bitmapDe !== estado.img.url) { bitmap = await createImageBitmap(await (await fetch(estado.img.url)).blob()); bitmapDe = estado.img.url; }
     return bitmap;
@@ -106,33 +106,84 @@ export function criar() {
     const pg = estado.pagina, m = pg.margens, l = estado.conv.largura, a = (l * b.height) / b.width;
     return { x: m.esq + (pg.largura - m.esq - m.dir - l) / 2, y: m.topo + (pg.altura - m.topo - m.base - a) / 2, l, a };
   };
+  const grade = (b) => { const c = caixaDesenho(b), pxmm = estado.conv.pxmm ?? 4; return { c, pxmm, w: Math.max(8, Math.round(c.l * pxmm)), h: Math.max(8, Math.round(c.a * pxmm)) }; };
+  const chaveAtual = () => JSON.stringify([estado.img?.url.length, estado.img?.nome, estado.conv, estado.pagina, CANETAS]);
+
+  // estimativa: tempo fixo + µs por pixel, aprendido das conversões feitas neste navegador
+  const FIXO = 300, CHAVE_VEL = 'writer.imagem.uspx';
+  let usPx = 2;
+  try { usPx = Number(localStorage.getItem(CHAVE_VEL)) || usPx; } catch { /* sem armazenamento: fica o padrão */ }
+  const msPrevisto = (px) => FIXO + (px * usPx) / 1000;
+  const fmtTempo = (ms) => { const s = Math.round(ms / 1000); return s < 1 ? 'menos de 1 s' : s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s`; };
+  function estimativa() {
+    if (!estado.img) return null;
+    if (bitmapDe !== estado.img.url) { lendo ??= lerBitmap().then(() => { lendo = null; avisar(); }, () => { lendo = null; }); return null; }
+    const { w, h } = grade(bitmap);
+    return msPrevisto(w * h);
+  }
+
   async function calcular() {
     const id = ++pedido;
     try {
-      const b = await lerBitmap(), c = caixaDesenho(b), pxmm = estado.conv.pxmm ?? 4;
-      const w = Math.max(8, Math.round(c.l * pxmm)), h = Math.max(8, Math.round(c.a * pxmm));
+      const b = await lerBitmap(), { c, pxmm, w, h } = grade(b);
       const cv = new OffscreenCanvas(w, h), g = cv.getContext('2d');
       g.drawImage(b, 0, 0, w, h);
       const { data } = g.getImageData(0, 0, w, h);
       if (id !== pedido) return;
+      pxFeito = w * h;
       worker ??= new Worker(new URL('../imagem/worker.js', import.meta.url), { type: 'module' });
       worker.onmessage = ({ data: m }) => {
         if (m.id !== pedido) return;
+        if ('progresso' in m) { progresso = m.progresso; avisar(); return; }
         calculando = false;
-        if (m.erro) erro = m.erro; else { resultado = m.r; erro = null; }
+        if (m.erro) erro = m.erro;
+        else {
+          resultado = m.r; erro = null;
+          const v = ((performance.now() - t0 - FIXO) * 1000) / pxFeito; // aprende a velocidade desta máquina
+          if (v > 0) { usPx = (usPx + v) / 2; try { localStorage.setItem(CHAVE_VEL, usPx.toFixed(3)); } catch { /* sem armazenamento */ } }
+        }
         avisar();
       };
       worker.postMessage({ id, img: { largura: w, altura: h, dados: data }, op: { ...estado.conv, pxmm, x: c.x, y: c.y }, canetas: structuredClone(CANETAS) }, [data.buffer]);
     } catch (e) { if (id === pedido) { calculando = false; erro = e.message; avisar(); } }
   }
+  function converter() {
+    if (!estado.img || calculando) return;
+    chaveFeita = chaveAtual(); calculando = true; progresso = 0; t0 = performance.now();
+    avisar();
+    calcular();
+  }
   function compor() {
     const doc = (camadas, avisos) => ({ papel: estado.pagina, canetas: { ...CANETAS }, paginas: [{ camadas }], avisos });
     if (!estado.img) return doc([], []);
-    const chave = JSON.stringify([estado.img.url.length, estado.img.nome, estado.conv, estado.pagina, CANETAS]);
-    if (chave !== chaveFeita) { chaveFeita = chave; calculando = true; clearTimeout(timer); timer = setTimeout(calcular, 250); }
-    const avisos = [...(calculando ? ['Calculando a conversão…'] : []), ...(erro ? [`Erro na conversão: ${erro}`] : []), ...(resultado?.avisos ?? [])];
+    const avisos = [...(erro ? [`Erro na conversão: ${erro}`] : []), ...(resultado?.avisos ?? [])];
+    if (resultado && !calculando && chaveAtual() !== chaveFeita) avisos.unshift('Os ajustes mudaram: clique em Converter para atualizar a prévia.');
     if (resultado && estado.conv.largura > estado.pagina.largura - estado.pagina.margens.esq - estado.pagina.margens.dir) avisos.push('o desenho é mais largo que o espaço entre as margens');
     return doc(resultado?.camadas ?? [], avisos);
+  }
+
+  // botão Converter + estimativa + barra de progresso, na barra de baixo (sempre visível), antes da exportação
+  function montarBarra(elemento, est, aoMudar) {
+    avisar = aoMudar;
+    const linha = el('div', 'im-converter'), bt = botao('Converter', converter);
+    bt.classList.add('primario');
+    const info = el('span', 'controle-nota'), barra = el('progress'); barra.max = 1; barra.setAttribute('aria-label', 'Progresso da conversão');
+    linha.append(bt, info, barra);
+    const atualizarExport = pExportar.montarBarra(elemento, est, aoMudar);
+    elemento.prepend(linha);
+    return () => {
+      atualizarExport();
+      bt.disabled = !estado.img || calculando;
+      barra.hidden = !calculando;
+      if (calculando) {
+        barra.value = progresso;
+        const resta = Math.max(0, msPrevisto(pxFeito || 0) - (performance.now() - t0));
+        info.textContent = `${Math.round(progresso * 100)} %` + (resta > 1000 ? ` · faltam ≈ ${fmtTempo(resta)}` : '');
+      } else {
+        const ms = estimativa();
+        info.textContent = !estado.img ? 'Escolha uma imagem primeiro.' : ms == null ? '' : `leva ≈ ${fmtTempo(ms)}`;
+      }
+    };
   }
 
   // ---- painéis ----
@@ -141,7 +192,6 @@ export function criar() {
   const ctrl = (def, alvo, aoMudar) => controle(def, ligar(alvo, def.chave, ctx), aoMudar);
 
   function montarImagem(div, _e, aoMudar) {
-    avisar = aoMudar;
     const arquivo = el('input'); arquivo.type = 'file'; arquivo.accept = 'image/*'; arquivo.setAttribute('aria-label', 'Arquivo de imagem');
     const nome = el('p', 'controle-nota'), mini = el('img', 'im-original'); mini.alt = 'Imagem original';
     arquivo.addEventListener('change', async () => {
@@ -218,7 +268,7 @@ export function criar() {
           el('span', null, `${receita(g.mistura)} · ${pct(g.area)} da imagem · ΔE ${String(g.dE).replace('.', ',')}`));
         if (g.dE > 20) l.classList.add('longe');
         return l;
-      }) : [el('p', 'controle-nota', estado.img ? 'Calculando…' : 'Carregue uma imagem.')]));
+      }) : [el('p', 'controle-nota', !estado.img ? 'Carregue uma imagem.' : calculando ? 'Convertendo…' : 'Clique em Converter.')]));
       const ks = c().canetas.filter((k) => CANETAS[k]), sig = JSON.stringify([ks.map((k) => CANETAS[k]), c().cobMax]);
       if (sig === sigPaleta) return;
       sigPaleta = sig;
@@ -267,6 +317,6 @@ export function criar() {
     ],
     entrar() {},
     compor,
-    barra: pExportar.montarBarra,
+    barra: montarBarra,
   };
 }

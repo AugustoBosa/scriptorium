@@ -88,3 +88,12 @@ test('estojo: carrega canetas novas, ignora inválidas e mantém as 4 de base', 
   carregarEstojo(null);
   assert.deepEqual(CANETAS, BASE_CANETAS);
 });
+
+test('8 px/mm: contornos fechados curtos não quebram; o progresso sobe até 1', () => {
+  // anéis pretos pequenos: viram caminhos fechados com menos pontos que a janela de alisar
+  const anel = (x, y) => { const d = Math.hypot((x % 12) - 6, (y % 12) - 6); return d > 2 && d < 3.5 ? [0, 0, 0] : [255, 255, 255]; };
+  const fr = [];
+  const r = converter(imagem(96, 96, anel), { pxmm: 8, mancha: 0, canetas: ['preta'], contorno: { caneta: 'preta', minimo: 0 } }, canetas, (f) => fr.push(f));
+  assert.ok(r.camadas.length > 0);
+  assert.ok(fr.every((f, i) => i === 0 || f >= fr[i - 1]) && fr.at(-1) === 1, `progresso: ${fr}`);
+});

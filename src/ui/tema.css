@@ -286,6 +286,8 @@ dialog::backdrop { background: var(--sombra-cor); }
 .posicao input[type=number] { width: 5em; }
 
 /* ---- oficina Imagem ---- */
+.im-converter { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: var(--e3); }
+.im-converter progress { flex: 1; min-width: 8rem; accent-color: var(--rubrica); }
 .im-original { display: block; max-width: 100%; max-height: 10rem; margin: .5rem 0; border: 1px solid var(--regua); }
 .im-estojo { display: grid; gap: .35rem; margin: .5rem 0; }
 .im-caneta { display: flex; align-items: center; gap: .4rem; }

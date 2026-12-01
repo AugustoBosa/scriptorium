@@ -21,6 +21,11 @@ async function desenho(page) {
 test('imagem: desenho vira hachura por caneta + contorno, e baixa um G-code por caneta', async ({ page }) => {
   await page.goto('index.html#imagem')
   await page.getByLabel('Arquivo de imagem').setInputFiles(await desenho(page))
+  // só converte no botão, com estimativa antes
+  await expect(page.locator('.im-converter')).toContainText('leva ≈')
+  await page.waitForTimeout(400)
+  expect(await page.locator('#previa g[data-camada] path').count()).toBe(0)
+  await page.getByRole('button', { name: 'Converter' }).click()
   await page.waitForSelector('#previa g[data-camada="contorno"] path', { timeout: 20000 })
   const camadas = await page.locator('#previa g[data-camada]').evaluateAll((gs) => gs.map((g) => g.dataset.camada))
   expect(camadas.at(-1)).toBe('contorno')
@@ -35,6 +40,8 @@ test('imagem: desenho vira hachura por caneta + contorno, e baixa um G-code por 
   const n1 = await page.locator('#previa g[data-camada="contorno"] path').count()
   await secao(page, 'Contorno')
   await page.locator('#grupos details[open] .controle[data-chave="passadas"] input').fill('3')
+  await expect(page.locator('#avisos')).toContainText('clique em Converter')
+  await page.getByRole('button', { name: 'Converter' }).click()
   await expect.poll(() => page.locator('#previa g[data-camada="contorno"] path').count(), { timeout: 20000 }).toBe(3 * n1)
 
   // um arquivo por caneta

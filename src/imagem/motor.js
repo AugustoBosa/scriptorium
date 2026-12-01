@@ -185,7 +185,7 @@ function alisar(t, sigma) {
     if (!fechado && (i === 0 || i === n - 1)) return p;
     let sx = 0, sy = 0, sw = 0;
     for (let k = -r; k <= r; k++) {
-      const j = fechado ? (i + k + n) % n : Math.min(n - 1, Math.max(0, i + k));
+      const j = fechado ? (((i + k) % n) + n) % n : Math.min(n - 1, Math.max(0, i + k));
       sx += t[j][0] * g[k + r]; sy += t[j][1] * g[k + r]; sw += g[k + r];
     }
     return [sx / sw, sy / sw];
@@ -294,18 +294,22 @@ function hachurar(D, w, h, pxmm, { angulo, esp, dmax, tipo }) {
 
 // ---- tudo junto ----
 // img = { largura, altura, dados: RGBA } já na resolução pxmm; canetas = estojo { chave: { nome, cor, espessura } }.
-export function converter(img, opcoes, canetas) {
+// progresso(f) recebe a fração feita (0..1) entre as etapas.
+export function converter(img, opcoes, canetas, progresso = () => {}) {
   const op = { ...PADRAO, ...opcoes, contorno: { ...PADRAO.contorno, ...opcoes.contorno } };
   const { largura: w, altura: h } = img, n = w * h, pxmm = op.pxmm, avisos = [];
   const chaves = op.canetas.filter((k) => canetas[k]);
   if (!chaves.length) throw new Error('escolha ao menos uma caneta');
   let lab = paraLab(img);
+  progresso(0.07);
   if (op.foto) lab = { ...lab, L: borrar(borrar(lab.L, w, h), w, h), A: borrar(lab.A, w, h), B: borrar(lab.B, w, h) };
   let { rot, K } = agrupar(lab, Math.max(1, Math.min(32, op.K | 0)));
+  progresso(0.25);
   rot = moda(rot, w, h, K);
   if (op.foto) rot = moda(rot, w, h, K);
   if (op.mancha > 0) rot = fundirManchas(rot, w, h, Math.round(op.mancha * pxmm * pxmm));
 
+  progresso(0.4);
   // cor média de cada grupo (do original) e a mistura de canetas que chega mais perto
   const soma = Array.from({ length: K }, () => [0, 0, 0, 0]);
   for (let i = 0; i < n; i++) { const s = soma[rot[i]]; s[0] += lab.RGB[3 * i]; s[1] += lab.RGB[3 * i + 1]; s[2] += lab.RGB[3 * i + 2]; s[3]++; }
@@ -332,6 +336,7 @@ export function converter(img, opcoes, canetas) {
     livre = caixa(r.S, w, h, Math.round(larg * pxmm));
   }
 
+  progresso(0.75);
   // demanda de cobertura por caneta, com a sombra local (tom do pixel ÷ tom médio do grupo)
   const dmax = op.sombrear ? Math.min(0.95, op.cobMax * 1.5) : op.cobMax;
   const camadas = [];
@@ -355,6 +360,7 @@ export function converter(img, opcoes, canetas) {
     } else tr = hachurar(D, w, h, pxmm, { angulo, esp, dmax, tipo: op.tipo });
     if (tr.length > 3000) avisos.push(`caneta ${canetas[k].nome}: ${tr.length} traços; otimizar e plotar demoram (use serpentina ou menos cobertura)`);
     camadas.push({ id: k, caneta: k, personagem: null, ordem: 'otimizada', tracos: tr, claro: labDeLinear(linear(hexRgb(canetas[k].cor)))[0] });
+    progresso(0.75 + (0.25 * (idx + 1)) / usadas.length);
   });
   camadas.sort((a, b) => b.claro - a.claro); // claras primeiro: a escura por cima esconde o erro de registro
   if (tracosC.length) camadas.push({ id: 'contorno', caneta: canetaC, personagem: null, ordem: 'otimizada', tracos: tracosC });
