@@ -67,6 +67,7 @@ MARGEM = 15                      # distância dos pontos medidos até a borda
 PARAFUSOS_MESA = {"FE": (0, 0), "FD": (210, 0), "TD": (210, 210), "TE": (0, 210)}  # MEDIR: parafusos em coordenadas da mesa
 GIRO_BAIXA, GIRO_SOBE = "horário", "anti-horário"  # MEDIR (olhando a roda por baixo): qual sentido baixa a mesa
 Z_SEGURO = 30
+Z_APROX = 3                      # a descida final (de Z_NIV + 3 até Z_NIV) é lenta: dá tempo de parar se o ponteiro bater embaixo
 DX, DY = XROD, YR - (Y_CAB + BICO_Y)          # vareta em relação ao bico (DY usa BICO_Y, MEDIR)
 Z_NIV = Z_BICO - Z_PONTA_V                     # Z do bico com a vareta no meio do curso (mesa perfeita)
 AQUI = ph.AQUI
@@ -169,11 +170,18 @@ def gcode():
     bico = lambda k: (p[k][0] - DX, p[k][1] - DY)
     for k in p:
         assert all(0 <= v <= MESA for v in bico(k)), f"ponto {k} fora do curso do bico"
-    g = ["; nivelar.gcode: nivelador da mesa (pen_holder/nivelador.py). Leia o ponteiro em cada parada.",
-         f"; vareta a dx={DX:.1f} dy={DY:.1f} do bico; Z de leitura {Z_NIV:.1f}", "G21", "G90", "M412 S0",
+    g = ["; nivelar.gcode: nivelador da mesa (pen_holder/nivelador.py) para a Anycubic i3 Mega S. Sem aquecer nada.",
+         "; 1. Comece SEM o nivelador: a maquina faz home e para no centro, 30 mm acima da mesa.",
+         "; 2. Encaixe o nivelador e o elastico; continue.",
+         f"; 3. A mesa sobe devagar nos ultimos {Z_APROX} mm. Se o ponteiro bater no fim de baixo da escala, PARE a impressao",
+         ";    (a medida do bico ainda e provisoria) e me passe quanto faltou.",
+         "; 4. Em cada parada (M0), anote os tracos do ponteiro: abaixo do zero = +. Continue no display.",
+         "; 5. No fim: python nivelador.py ler C FE FD TD TE FE2",
+         f"; vareta a dx={DX:.1f} dy={DY:.1f} do bico; Z de leitura {Z_NIV:.2f}", "G21", "G90", "M412 S0",
          "G28", f"G0 Z{Z_SEGURO} F500", "G0 X105 Y105 F6000", "M0 Encaixe o nivelador"]
     c = bico("C")
-    g += [f"G0 X{c[0]:.1f} Y{c[1]:.1f} F6000", f"G1 Z{Z_NIV:.2f} F300"]
+    g += [f"G0 X{c[0]:.1f} Y{c[1]:.1f} F6000", f"G1 Z{Z_NIV + Z_APROX:.2f} F300", "M0 Vai descer devagar: olhe o ponteiro",
+          f"G1 Z{Z_NIV:.2f} F30"]                                   # 0,5 mm/s
     for k in ("C", "FE", "FD", "TD", "TE", "FE2"):                 # perímetro, voltando ao primeiro canto
         x, y = bico(k[:2])
         g += [f"G1 X{x:.1f} Y{y:.1f} F1200", "G4 S1", f"M0 Leia {NOMES[k]}"]

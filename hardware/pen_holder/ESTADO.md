@@ -1,4 +1,5 @@
 # Estado do trabalho (2026-11-23)
+> **Atualização 2026-12-02:** o app (main `371e7c2`) não usa mais nada daqui. Os perfis `megaSTroca*` e `p2s`, a troca automática (`trocaAuto`), a simulação de folga (`folga.js`) e o mínimo de letra foram removidos; o app trata o bico como a ponta da caneta. As referências a `PORTA`, `FOLGA_PORTA` e `perfis.js` abaixo são históricas (recuperáveis no git, commit `d96c4ce`). Quando o hardware estiver validado, ele ganha uma área própria no app (calibrar, imprimir e testar em etapas).
 
 Nota de passagem entre sessões. Apague quando não servir mais.
 
