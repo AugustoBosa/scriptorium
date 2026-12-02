@@ -9,8 +9,9 @@ const lerFonte = (n) => fs.readFileSync(new URL('../fontes/' + n + '.svg', impor
 const sintetico = (glifos, tagFonte = '<font id="X" horiz-adv-x="500" >') =>
   `<svg>${tagFonte}<font-face units-per-em="1000" ascent="800" descent="-200" x-height="545" cap-height="680"/>${glifos}</font></svg>`;
 
-test('FONTES tem 43 nomes únicos e cada arquivo existe', () => {
-  assert.equal(new Set(FONTES).size, 43);
+test('FONTES tem nomes únicos e cada arquivo existe', () => {
+  assert.equal(new Set(FONTES).size, FONTES.length);
+  assert.ok(FONTES.length >= 43);
   for (const n of FONTES) assert.ok(fs.existsSync(new URL('../fontes/' + n + '.svg', import.meta.url)), n);
 });
 

@@ -65,7 +65,7 @@ A3, A4, A5, A6, A7, A8, letter, legal (ofício) and custom, portrait or landscap
 - `src/letra/`: "My handwriting" collection sheets and sample texts per language (`linguas/`).
 - `src/geo.js`: shared geometry (`dist`, `comprimento`, `clamp`, `ret`, `VAO`, `valido`, clipping, hatching). Do not copy these helpers into another file.
 - `src/ui/`: interface (DOM and CSS). Outside `src/ui/` the code does not use the DOM. DOM and storage helpers in `src/ui/util.js`.
-- `fontes/`: 43 single-stroke fonts (EMS, Hershey, Relief, Mistral, TwinSans). Licenses in `fontes/LICENCAS.md`.
+- `fontes/`: 206 single-stroke fonts (EMS, Hershey, Relief, Mistral, TwinSans, plus 163 `Traco*` fonts generated from OFL fonts by `scripts/tracar-fonte.py`). Licenses in `fontes/LICENCAS.md`.
 - `dados/`: spell data. Not in git.
 - `scripts/gerar-magias.mjs`: builds `dados/magias.json` from 5etools (default: `../../dnd/data/spells`). The translation is `dados/traducao-ptbr.txt` (one `id|Name|Summary` line per spell).
 - `test/`: unit tests. `e2e/`: Playwright tests.

@@ -80,7 +80,7 @@ function render() {
   const cab = el('div', 'pv-cab'); cab.append(el('span', null, def.rotulo), el('span', null, textoValor(def, v)));
   filhos.push(cab);
   if (def.tipo === 'opcao') {
-    // grade:false = só a opção atual (listas longas, como as 43 fontes)
+    // grade:false = só a opção atual (listas longas, como as 200 fontes)
     const ops = def.grade === false ? def.opcoes.filter(o => o.valor === v) : def.opcoes;
     const ts = ops.map(o => tentar(def, o.valor, ctx));
     if (ts.length && ts.every(Boolean)) filhos.push(grade(ops.map((o, i) => [o.rotulo, ts[i], o.valor === v]), def.grade === false ? 1 : 4));

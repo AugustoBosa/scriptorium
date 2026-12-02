@@ -30,7 +30,7 @@ test('traço menor que a folga vira ponto; o deslocamento passa para o traço se
   assert.ok(Math.abs(b.at(-1)[0] - (6 - r)) < 1e-9); // reta longa: a ponta chega r atrás da cabeça
 });
 
-test('a tabela cobre as 43 fontes e foi feita com a folga dos perfis do porta-caneta', () => {
+test('a tabela cobre todas as fontes e foi feita com a folga dos perfis do porta-caneta', () => {
   assert.deepEqual(Object.keys(FOLGA_FONTES.fontes).sort(), [...FONTES].sort());
   assert.equal(FOLGA_FONTES.r, +PERFIS.megaSTroca.folgaPonta.toFixed(3));
   assert.equal(PERFIS.megaS.folgaPonta, undefined);

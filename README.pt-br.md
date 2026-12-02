@@ -65,7 +65,7 @@ A3, A4, A5, A6, A7, A8, carta, ofício e personalizado, em retrato ou paisagem, 
 - `src/letra/`: folhas de coleta da Minha letra e textos modelo por língua (`linguas/`).
 - `src/geo.js`: geometria comum (`dist`, `comprimento`, `clamp`, `ret`, `VAO`, `valido`, recortes, hachura). Não copiar esses helpers em outro arquivo.
 - `src/ui/`: interface (DOM e CSS). Fora de `src/ui/` o código não usa DOM. Ajudantes de DOM e armazenamento em `src/ui/util.js`.
-- `fontes/`: 43 fontes de traço único (EMS, Hershey, Relief, Mistral, TwinSans). Licenças em `fontes/LICENCAS.md`.
+- `fontes/`: 206 fontes de traço único (EMS, Hershey, Relief, Mistral, TwinSans e 163 `Traco*` geradas de fontes OFL por `scripts/tracar-fonte.py`). Licenças em `fontes/LICENCAS.md`.
 - `dados/`: dados das magias. Fica fora do git.
 - `scripts/gerar-magias.mjs`: gera `dados/magias.json` a partir de 5etools (padrão: `../../dnd/data/spells`). A tradução é `dados/traducao-ptbr.txt` (uma linha `id|Nome|Resumo` por magia).
 - `test/`: testes de unidade. `e2e/`: testes Playwright.
