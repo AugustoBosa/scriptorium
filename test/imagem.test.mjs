@@ -187,3 +187,57 @@ test('traço: região "apagar" some com os traços de dentro', () => {
   const ts = todos(r);
   assert.ok(ts.length && caixa(ts)[2] < 13, `sobrou traço na área apagada: ${caixa(ts)}`);
 });
+
+// ---- elementos (seleções) ----
+import { mapaElementos, varinha, labRaster, separarFundo, recortarElementos } from '../src/imagem/selecao.js';
+
+test('elementos: laço, círculo, varinha e "menos"; o último da lista ganha', () => {
+  const img = imagem(100, 100, (x, y) => (x >= 20 && x < 50 && y >= 20 && y < 50 ? [200, 30, 30] : [240, 240, 240]));
+  const els = [
+    { formas: [{ p: [[0.6, 0.6], [0.9, 0.6], [0.9, 0.9], [0.6, 0.9]] }] }, // laço no canto
+    { formas: [{ w: [0.3, 0.3, 15] }] }, // varinha pega o quadrado vermelho inteiro
+    { formas: [{ c: [0.35, 0.35, 0.05] }] }, // círculo por cima do quadrado: ganha
+  ];
+  const m = mapaElementos(els, img), em = (x, y) => m[y * 100 + x];
+  assert.equal(em(75, 75), 0); assert.equal(em(55, 55), -1);
+  assert.equal(em(22, 22), 1); assert.equal(em(48, 48), 1); assert.equal(em(52, 30), -1);
+  assert.equal(em(35, 35), 2);
+  const furo = mapaElementos([{ formas: [{ c: [0.5, 0.5, 0.3] }], menos: [{ c: [0.5, 0.5, 0.1] }] }], img);
+  assert.equal(furo[50 * 100 + 50], -1); assert.equal(furo[50 * 100 + 72], 0);
+});
+
+test('fundo sozinho: separa um disco escuro de um fundo claro com degradê', () => {
+  const img = imagem(120, 90, (x, y) => (Math.hypot(x - 60, y - 45) < 25 ? [60, 50, 40] : [220 - x / 4, 225 - x / 4, 230 - y / 6]));
+  const F = separarFundo(labRaster(img));
+  assert.equal(F[45 * 120 + 60], 0); assert.equal(F[5 * 120 + 5], 1); assert.equal(F[80 * 120 + 110], 1);
+  let erro = 0; for (let y = 0; y < 90; y++) for (let x = 0; x < 120; x++) if (F[y * 120 + x] !== +(Math.hypot(x - 60, y - 45) >= 25)) erro++;
+  assert.ok(erro / (120 * 90) < 0.03, `erro ${erro}`);
+  const v = varinha(labRaster(img), 0.5, 0.5, 10);
+  assert.ok(v[45 * 120 + 60] && !v[5 * 120 + 5]);
+});
+
+test('recorte leva as formas de 0..1 da foto inteira para 0..1 do recorte', () => {
+  const [e] = recortarElementos([{ formas: [{ c: [0.5, 0.5, 0.1] }, { p: [[0.25, 0.25], [0.75, 0.25], [0.5, 0.75]] }, { w: [0.5, 0.5, 9] }] }], { u0: 0.25, v0: 0.25, u1: 0.75, v1: 0.75 });
+  assert.deepEqual(e.formas[0].c, [0.5, 0.5, 0.2]);
+  assert.deepEqual(e.formas[1].p[0], [0, 0]);
+  assert.deepEqual(e.formas[2].w, [0.5, 0.5, 9]);
+});
+
+test('gravura: elemento com estilo muda caneta e ângulo só dentro dele; o resto fica na caneta da foto', () => {
+  const img = imagem(120, 60, (x, y) => { const v = 30 + y * 3; return [v, v, v]; }); // mesmo degradê dos dois lados
+  const els = [{ formas: [{ p: [[0.5, 0], [1, 0], [1, 1], [0.5, 1]] }], estilo: { tipo: 'estilo', caneta: 'vermelha', angulo: 0, hachura: 'paralela' } }];
+  const r = gravura(img, { elementos: els, gravura: { linhas: false, papel: 0.1, mancha: 0 } });
+  const verm = r.camadas.filter((c) => c.caneta === 'vermelha').flatMap((c) => c.tracos), preta = r.camadas.filter((c) => c.caneta === 'preta').flatMap((c) => c.tracos);
+  assert.ok(verm.length && preta.length, `camadas: ${r.camadas.map((c) => c.id)}`);
+  assert.ok(verm.flat().every(([x]) => x >= 9.8), 'vermelha fora do elemento');
+  assert.ok(preta.flat().every(([x]) => x <= 10.2), 'preta dentro do elemento');
+  assert.ok(verm.some((t) => Math.abs(t.at(-1)[1] - t[0][1]) < 1e-6), 'ângulo 0° do elemento: linhas horizontais');
+});
+
+test('gravura: cor automática põe a caneta de matiz parecido onde a foto é colorida, e nada no cinza', () => {
+  const img = imagem(120, 60, (x) => (x < 60 ? [200, 40, 40] : [128, 128, 128]));
+  const r = gravura(img, { gravura: { corAuto: true, canetasCor: ['vermelha', 'azul'], linhas: false, mancha: 0 } });
+  const verm = r.camadas.filter((c) => c.caneta === 'vermelha').flatMap((c) => c.tracos);
+  assert.ok(verm.length && verm.flat().every(([x]) => x <= 10.3), 'vermelho só no lado vermelho');
+  assert.ok(!r.camadas.some((c) => c.caneta === 'azul'));
+});

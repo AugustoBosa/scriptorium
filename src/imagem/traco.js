@@ -2,6 +2,7 @@
 // com os riscos claros do original como hachura e os olhos refeitos. Cor de cada traço: a caneta mais parecida
 // com a tinta, ou a da região pintada pela pessoa. Puro (sem DOM). Coordenadas em mm, y para baixo.
 import { afinar, caminhos, alisar, simplificar, compr, tirarDegraus } from './raster.js';
+import { mapaElementos, migrarRegioes } from './selecao.js';
 import { lab, dE, hexRgb } from './cor.js';
 
 export const APAGAR = '_apagar'; // "caneta" de região que vira papel (some o que estiver dentro)
@@ -153,13 +154,7 @@ function olhos(tinta, w, h, pxmm, o, esp) {
   return out;
 }
 
-// região de um ponto (mm): última região pintada que o contém, ou -1. Pinceladas em coordenadas 0..1 da imagem.
-export function regiaoDe(regioes, W, H) {
-  const em = (p, [u, v, r]) => (p[0] / W - u) ** 2 + ((p[1] / W) - v * (H / W)) ** 2 <= r * r;
-  return (p) => { for (let k = regioes.length - 1; k >= 0; k--) { const g = regioes[k]; if (g.mais?.some((c) => em(p, c)) && !g.menos?.some((c) => em(p, c))) return k; } return -1; };
-}
-
-// img = { largura, altura, dados: RGBA } a op.pxmm; op = { pxmm, canetas, traco, regioes }; devolve camadas em mm da imagem
+// img = { largura, altura, dados: RGBA } a op.pxmm; op = { pxmm, canetas, traco, elementos }; devolve camadas em mm da imagem
 export function converterTraco(img, op, canetas, progresso = () => {}) {
   const o = { ...PADRAO_TRACO, ...op.traco }, P = op.pxmm, { largura: w, altura: h, dados } = img, n = w * h;
   const chaves = (op.canetas ?? []).filter((k) => canetas[k]);
@@ -217,7 +212,11 @@ export function converterTraco(img, op, canetas, progresso = () => {}) {
     return chaves[m];
   };
   const corPara = (t, tipo) => { const k = { olho: o.canetaOlhos, hachura: o.canetaHachura }[tipo]; return k && canetas[k] ? k : corDaTinta(t); };
-  const regioes = (op.regioes ?? []).filter((g) => canetas[g.caneta] || g.caneta === APAGAR), qual = regiaoDe(regioes, w / P, h / P), porCaneta = {};
+  // elemento: apagar some com o traço; com caneta, o traço vai nela; o resto segue a regra acima
+  const els = op.elementos ?? migrarRegioes(op.regioes, APAGAR), mapa = mapaElementos(els, img);
+  const canetaEl = els.map((e) => (e.estilo?.tipo === 'apagar' || e.caneta === APAGAR ? APAGAR : canetas[e.estilo?.caneta] ? e.estilo.caneta : null));
+  const regioes = canetaEl.some((k) => k) ? canetaEl : [], porCaneta = {};
+  const qual = ([x, y]) => { const k = mapa[Math.min(h - 1, Math.max(0, Math.floor(y * P))) * w + Math.min(w - 1, Math.max(0, Math.floor(x * P)))]; return k >= 0 && canetaEl[k] ? k : -1; };
   const por = (k, t) => { if (k !== APAGAR) (porCaneta[k] ??= []).push(t); };
   tracos.forEach((t, it) => {
     if (!regioes.length) { por(corPara(t, tipos[it]), t); return; }
@@ -226,7 +225,7 @@ export function converterTraco(img, op, canetas, progresso = () => {}) {
     for (let k = 1; k <= pts.length; k++) {
       if (k < pts.length && rs[k] === rs[ini]) continue;
       const pedaco = simplificar(pts.slice(Math.max(0, ini - 1), k), 0.05);
-      if (pedaco.length >= 2 && compr(pedaco) > 0) por(rs[ini] >= 0 ? regioes[rs[ini]].caneta : corPara(pedaco, tipos[it]), pedaco);
+      if (pedaco.length >= 2 && compr(pedaco) > 0) por(rs[ini] >= 0 ? canetaEl[rs[ini]] : corPara(pedaco, tipos[it]), pedaco);
       ini = k;
     }
   });

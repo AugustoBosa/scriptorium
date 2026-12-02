@@ -5,7 +5,8 @@ import { rng } from '../rng.js';
 import { VAO, deslocar } from '../geo.js';
 import { labDeLinear, linear, deLinear, rgbHex, hexRgb, paletaAtingivel, escolher, corDaMistura } from './cor.js';
 import { caixa, afinar, caminhos, alisar, simplificar, compr, fundirManchas, hachurar } from './raster.js';
-import { converterTraco } from './traco.js';
+import { converterTraco, APAGAR } from './traco.js';
+import { migrarRegioes } from './selecao.js';
 import { converterGravura, preparar, contornos, PADRAO_FOTO } from './foto.js';
 
 export const TIPOS_HACHURA = ['paralela', 'cruzada', 'ondulada', 'pontilhado', 'serpentina'];
@@ -122,6 +123,7 @@ function contornoFoto(prep, w, h, pxmm, pf, c, esp) {
 // progresso(f) recebe a fração feita (0..1) entre as etapas.
 export function converter(img, opcoes, canetas, progresso = () => {}) {
   const op = { ...PADRAO, ...opcoes, contorno: { ...PADRAO.contorno, ...opcoes.contorno } };
+  op.elementos ??= migrarRegioes(opcoes.regioes, APAGAR); // regiões antigas (pinceladas por caneta) viram elementos
   if (op.modo === 'traco' || op.modo === 'gravura') { // desenho a tinta: linha central (traco.js); foto em gravura (foto.js)
     const r = (op.modo === 'traco' ? converterTraco : converterGravura)(img, op, canetas, progresso);
     return { ...r, camadas: r.camadas.map((c) => ({ ...c, tracos: c.tracos.map((t) => t.map(([x, y]) => [x + op.x, y + op.y])) })) };
@@ -130,7 +132,7 @@ export function converter(img, opcoes, canetas, progresso = () => {}) {
   const chaves = op.canetas.filter((k) => canetas[k]);
   if (!chaves.length) throw new Error('escolha ao menos uma caneta');
   // foto: o mesmo preparo da gravura (níveis, suavização que guarda borda, fundo apagado vira papel) antes de separar as cores
-  const pf = { ...PADRAO_FOTO, ...op.gravura }, prep = op.foto ? preparar(img, pf, pxmm, op.regioes ?? [], true) : null;
+  const pf = { ...PADRAO_FOTO, ...op.gravura }, prep = op.foto ? preparar(img, pf, pxmm, op.elementos, true) : null;
   let lab = paraLab(prep ? { ...img, dados: prep.dados } : img);
   progresso(0.07);
   let { rot, K } = agrupar(lab, Math.max(1, Math.min(32, op.K | 0)));
