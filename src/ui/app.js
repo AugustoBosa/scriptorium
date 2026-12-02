@@ -148,11 +148,11 @@ function renderizar() {
   $('pag-prox').disabled = e.paginaAtual >= total - 1;
 
   const opc = { pagina: e.paginaAtual, trajeto: e.trajeto, otimizar: e.otimizar };
-  const mesa = ui.vista === 'mesa';
-  document.querySelector('.paginas').hidden = mesa && mesaLigada(e); // sem imposição, a mesa mostra a página atual
-  $('vista-pagina').setAttribute('aria-pressed', String(!mesa));
-  $('vista-mesa').setAttribute('aria-pressed', String(mesa));
-  if (mesa) desenharMesa($('previa'), e); else desenhar($('previa'), e.doc, opc);
+  const foto = ui.vista === 'foto' && !!inst.vista, mesa = ui.vista === 'mesa' || foto; // foto: vista própria da oficina (Imagem)
+  document.querySelector('.paginas').hidden = foto || (ui.vista === 'mesa' && mesaLigada(e)); // sem imposição, a mesa mostra a página atual
+  $('vista-foto').hidden = !inst.vista;
+  for (const v of ['pagina', 'mesa', 'foto']) $('vista-' + v).setAttribute('aria-pressed', String(v === (foto ? 'foto' : ui.vista === 'mesa' ? 'mesa' : 'pagina')));
+  if (foto) inst.vista($('previa'), e); else if (mesa) desenharMesa($('previa'), e); else desenhar($('previa'), e.doc, opc);
   if (!mesa && typeof e.texto === 'string') ligarArrasto($('previa'), e.doc.paginas[e.paginaAtual]?.notas, (k, pos) => { e.texto = posicionarNota(e.texto, k, pos); aoMudar(); });
   if (!mesa && e.doc.paginas.every((p) => p.camadas.every((c) => !c.tracos.length))) $('previa').insertAdjacentHTML('beforeend', `<p class="vazio">${VAZIO[e.oficina] ?? 'Nada para desenhar ainda.'}</p>`);
   $('rotulo-a').hidden = !escrita;
@@ -250,6 +250,7 @@ async function rotear() {
   marcar();
   $('rotulo-comparar').hidden = nome !== 'escrita';
   inst.estado.paginaAtual = 0;
+  if (inst.vista && !inst.viuVista) { inst.viuVista = true; ui.vista = 'foto'; } // a Imagem abre na vista Foto
   if (nome !== 'escrita') inst.estado.comparar = false;
   $('comparar').checked = !!inst.estado.comparar;
   renderizar();
@@ -279,7 +280,7 @@ $('salvar-material').addEventListener('click', async () => {
   } catch (err) { $('erro').textContent = `Não foi possível salvar no navegador: ${err.message}`; }
 });
 
-for (const v of ['pagina', 'mesa']) $('vista-' + v).addEventListener('click', () => { ui.vista = v; salvarUi(); aoMudar(); });
+for (const v of ['pagina', 'mesa', 'foto']) $('vista-' + v).addEventListener('click', () => { ui.vista = v; salvarUi(); aoMudar(); });
 
 // ---- nível e tema ----
 const temaEfetivo = () => document.documentElement.dataset.tema ?? (matchMedia('(prefers-color-scheme: dark)').matches ? 'vela' : 'claro');

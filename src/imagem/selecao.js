@@ -30,43 +30,55 @@ export function varinha(lab, u, v, tol) {
   return M;
 }
 
-// fundo sozinho: as cores da borda da foto são o fundo; ele cresce por pixels parecidos com elas sem atravessar borda forte.
-// Heurístico (sem IA): bom com fundo liso ou desfocado; a pessoa corrige com pincel e laço.
+// fundo sozinho, estilo GrabCut simplificado (sem IA): cores de fundo vêm da borda da foto, cores do assunto do centro;
+// cada pixel vai para o lado de cor mais parecida (com um viés: perto da borda tende a fundo), os modelos são refeitos
+// com o resultado e, no fim, fica o maior pedaço de assunto que toca o centro, sem furos. Bom com assunto no meio;
+// a pessoa corrige com pincel e laço.
 export function separarFundo(lab) {
-  const { w, h, L } = lab, n = w * h, faixa = Math.max(2, Math.round(Math.min(w, h) * 0.03)), borda = [];
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (x < faixa || y < faixa || x >= w - faixa || y >= h - faixa) borda.push(y * w + x);
-  // 4 cores de fundo (k-means simples sobre a borda)
-  const am = borda.filter((_, k) => k % Math.max(1, Math.floor(borda.length / 4000)) === 0);
-  let cs = [0, 1, 2, 3].map((k) => am[Math.floor((k * (am.length - 1)) / 3)]).map((i) => [lab.L[i], lab.A[i], lab.B[i]]);
-  const d2 = (i, c) => (lab.L[i] - c[0]) ** 2 + (lab.A[i] - c[1]) ** 2 + (lab.B[i] - c[2]) ** 2;
-  for (let it = 0; it < 8; it++) {
-    const S = cs.map(() => [0, 0, 0, 0]);
-    for (const i of am) { let m = 0; cs.forEach((c, k) => { if (d2(i, c) < d2(i, cs[m])) m = k; }); const s = S[m]; s[0] += lab.L[i]; s[1] += lab.A[i]; s[2] += lab.B[i]; s[3]++; }
-    cs = S.map((s, k) => (s[3] ? [s[0] / s[3], s[1] / s[3], s[2] / s[3]] : cs[k]));
+  const { w, h } = lab, n = w * h;
+  const L = caixaMedia(lab.L, w, h, 2), A = caixaMedia(lab.A, w, h, 2), B = caixaMedia(lab.B, w, h, 2); // tira textura
+  const raio = (i) => { const x = (i % w) / w - 0.5, y = Math.floor(i / w) / h - 0.5; return Math.max(Math.abs(x), Math.abs(y)) * 2; }; // 0 no centro, 1 na borda
+  const passo = Math.max(1, Math.floor(n / 30000)), am = [];
+  for (let i = 0; i < n; i += passo) am.push(i);
+  const kmeans = (ids, k) => {
+    if (!ids.length) return [[50, 0, 0]];
+    let cs = Array.from({ length: k }, (_, q) => ids[Math.floor((q * (ids.length - 1)) / Math.max(1, k - 1))]).map((i) => [L[i], A[i], B[i]]);
+    for (let it = 0; it < 6; it++) {
+      const S = cs.map(() => [0, 0, 0, 0]);
+      for (const i of ids) { let m = 0, dm = Infinity; cs.forEach((c, q) => { const d = (L[i] - c[0]) ** 2 + (A[i] - c[1]) ** 2 + (B[i] - c[2]) ** 2; if (d < dm) { dm = d; m = q; } }); const t = S[m]; t[0] += L[i]; t[1] += A[i]; t[2] += B[i]; t[3]++; }
+      cs = S.map((t, q) => (t[3] ? [t[0] / t[3], t[1] / t[3], t[2] / t[3]] : cs[q]));
+    }
+    return cs;
+  };
+  const dist = (i, cs) => { let dm = Infinity; for (const c of cs) { const d = (L[i] - c[0]) ** 2 + (A[i] - c[1]) ** 2 + (B[i] - c[2]) ** 2; if (d < dm) dm = d; } return Math.sqrt(dm); };
+  let fundo = kmeans(am.filter((i) => raio(i) > 0.9), 6), assunto = kmeans(am.filter((i) => raio(i) < 0.4), 6);
+  const F = new Uint8Array(n); // 1 = assunto
+  for (let it = 0; it < 3; it++) {
+    for (let i = 0; i < n; i++) F[i] = +(dist(i, fundo) - dist(i, assunto) + 14 * (0.55 - raio(i)) > 0);
+    fundo = kmeans(am.filter((i) => !F[i]), 6); assunto = kmeans(am.filter((i) => F[i]), 6);
   }
-  const perto = (i) => Math.sqrt(Math.min(...cs.map((c) => d2(i, c))));
-  const tipico = am.map(perto).sort((a, b) => a - b), tol = Math.max(8, 2.5 * (tipico[Math.floor(tipico.length * 0.8)] ?? 4) + 4);
-  // borda forte (gradiente de L) segura o crescimento
-  const G = new Float32Array(n);
-  for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) { const i = y * w + x; G[i] = Math.hypot(L[i + 1] - L[i - 1], L[i + w] - L[i - w]); }
-  const gs = Float32Array.from(G).sort(), gLim = Math.max(12, gs[Math.floor(n * 0.9)]);
-  const F = new Uint8Array(n), fila = [];
-  for (const i of borda) if (perto(i) < tol) { F[i] = 1; fila.push(i); }
-  while (fila.length) {
-    const i = fila.pop(), x = i % w;
-    for (const j of [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i - w, i + w]) if (j >= 0 && j < n && !F[j] && G[j] < gLim && perto(j) < tol) { F[j] = 1; fila.push(j); }
+  // limpeza: maioria 5×5, maior pedaço que toca o centro, furos tapados
+  const S = caixaMedia(Float32Array.from(F), w, h, 2);
+  for (let i = 0; i < n; i++) F[i] = +(S[i] > 0.5);
+  const comp = new Int32Array(n).fill(-1), info = [];
+  for (let s0 = 0; s0 < n; s0++) {
+    if (!F[s0] || comp[s0] >= 0) continue;
+    const id = info.length, f2 = [s0]; comp[s0] = id; let k = 0, centro = 0;
+    while (f2.length) { const i = f2.pop(), x = i % w; k++; if (raio(i) < 0.3) centro++; for (const j of [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i - w, i + w]) if (j >= 0 && j < n && F[j] && comp[j] < 0) { comp[j] = id; f2.push(j); } }
+    info.push({ k, centro });
   }
-  // o assunto é o maior pedaço que não é fundo; o resto (manchas soltas) volta para o fundo
-  const comp = new Int32Array(n).fill(-1), tamanhos = [];
-  for (let s = 0; s < n; s++) {
-    if (F[s] || comp[s] >= 0) continue;
-    const id = tamanhos.length, f2 = [s]; comp[s] = id; let k = 0;
-    while (f2.length) { const i = f2.pop(), x = i % w; k++; for (const j of [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i - w, i + w]) if (j >= 0 && j < n && !F[j] && comp[j] < 0) { comp[j] = id; f2.push(j); } }
-    tamanhos.push(k);
-  }
-  const maior = tamanhos.indexOf(Math.max(...tamanhos, 0));
-  for (let i = 0; i < n; i++) F[i] = comp[i] === maior ? 0 : 1;
-  return F;
+  const melhor = info.reduce((m, c, q) => (c.k + 4 * c.centro > (info[m]?.k ?? -1) + 4 * (info[m]?.centro ?? 0) ? q : m), 0);
+  for (let i = 0; i < n; i++) F[i] = comp[i] === melhor ? 1 : 0;
+  const fora = new Uint8Array(n), f3 = []; // furos: fundo que não alcança a borda vira assunto
+  for (let i = 0; i < n; i++) { const x = i % w, y = (i - x) / w; if (!F[i] && (x === 0 || y === 0 || x === w - 1 || y === h - 1)) { fora[i] = 1; f3.push(i); } }
+  while (f3.length) { const i = f3.pop(), x = i % w; for (const j of [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i - w, i + w]) if (j >= 0 && j < n && !F[j] && !fora[j]) { fora[j] = 1; f3.push(j); } }
+  return fora; // 1 = fundo
+}
+function caixaMedia(X, w, h, r) {
+  const T = new Float32Array(X.length), O = new Float32Array(X.length);
+  for (let y = 0; y < h; y++) { let s = 0, c = 0; for (let x = -r; x < w + r; x++) { if (x + r < w) { s += X[y * w + x + r]; c++; } if (x - r - 1 >= 0) { s -= X[y * w + x - r - 1]; c--; } if (x >= 0 && x < w) T[y * w + x] = s / c; } }
+  for (let x = 0; x < w; x++) { let s = 0, c = 0; for (let y = -r; y < h + r; y++) { if (y + r < h) { s += T[(y + r) * w + x]; c++; } if (y - r - 1 >= 0) { s -= T[(y - r - 1) * w + x]; c--; } if (y >= 0 && y < h) O[y * w + x] = s / c; } }
+  return O;
 }
 
 function poligono(M, w, h, pts) {

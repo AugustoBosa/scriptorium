@@ -20,6 +20,8 @@ async function desenho(page) {
 
 test('imagem: desenho vira hachura por caneta + contorno, e baixa um G-code por caneta', async ({ page }) => {
   await page.goto('index.html#imagem')
+  await expect(page.locator('#vista-foto')).toBeVisible() // a Imagem abre na vista Foto
+  await page.locator('#vista-pagina').click()
   await page.getByLabel('Arquivo de imagem').setInputFiles(await desenho(page))
   // só converte no botão, com estimativa antes
   await expect(page.locator('.im-converter')).toContainText('leva ≈')
@@ -79,7 +81,7 @@ async function linhas(page) {
   return { name: 'linhas.png', mimeType: 'image/png', buffer: Buffer.from(b64, 'base64') }
 }
 
-test('imagem: desenho a traço segue a linha central e a região pintada muda a caneta', async ({ page }) => {
+test('imagem: desenho a traço segue a linha central e o elemento do laço muda a caneta', async ({ page }) => {
   await page.goto('index.html#imagem')
   await page.getByLabel('Arquivo de imagem').setInputFiles(await linhas(page))
   await page.locator('#grupos details[open] .controle[data-chave="modo"] select').selectOption({ label: 'desenho a traço' })
@@ -87,20 +89,23 @@ test('imagem: desenho a traço segue a linha central e a região pintada muda a 
   await expect(page.locator('#grupos details:not([hidden]) > summary', { hasText: /^Contorno$/ })).toHaveCount(0)
   await secao(page, 'Traço')
   await page.getByLabel('caneta das linhas').selectOption({ label: 'vermelha (rubrica)' })
+  await page.locator('#vista-pagina').click()
   await page.getByRole('button', { name: 'Converter' }).click()
   await page.waitForSelector('#previa g[data-camada] path', { timeout: 30000 })
   const antes = await page.locator('#previa g[data-camada]').evaluateAll((gs) => gs.map((g) => g.dataset.camada))
 
-  // pinta uma região sobre o lado esquerdo das linhas com a caneta sépia
-  await secao(page, 'Regiões')
-  await page.getByRole('button', { name: 'Nova região' }).click()
-  await page.locator('.im-regiao select').selectOption({ label: 'sépia' })
-  const tela = page.getByLabel('Imagem para pintar regiões')
-  const b = await tela.boundingBox()
-  await page.mouse.move(b.x + b.width * 0.15, b.y + b.height * 0.2)
-  await page.mouse.down()
-  for (let k = 0; k <= 10; k++) await page.mouse.move(b.x + b.width * (0.15 + 0.03 * k), b.y + b.height * (0.2 + 0.05 * k))
+  // na vista Foto, um laço em volta do lado esquerdo vira elemento; no painel Elementos, caneta sépia
+  await page.locator('#vista-foto').click()
+  await page.locator('.fv-barra button[data-f="laco"]').click()
+  const tela = page.locator('.fv-tela'), b = await tela.boundingBox()
+  const em = (fx, fy) => page.mouse.move(b.x + b.width * fx, b.y + b.height * fy)
+  await em(0.05, 0.05); await page.mouse.down()
+  for (const [x, y] of [[0.45, 0.05], [0.45, 0.95], [0.05, 0.95], [0.05, 0.06]]) await em(x, y)
   await page.mouse.up()
+  await secao(page, 'Elementos')
+  await expect(page.locator('.im-regiao')).toHaveCount(1)
+  await page.locator('.im-editor-el label.linha-campo select').first().selectOption({ label: 'sépia' })
+  await page.locator('#vista-pagina').click()
   await page.getByRole('button', { name: 'Converter' }).click()
   await expect.poll(() => page.locator('#previa g[data-camada="sepia"] path').count(), { timeout: 30000 }).toBeGreaterThan(0)
   expect(antes).toEqual(['vermelha'])
@@ -122,16 +127,29 @@ async function foto(page) {
   return { name: 'foto.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(b64, 'base64') }
 }
 
-test('imagem: foto em gravura mostra a prévia dos tons e gera tom + contorno numa caneta', async ({ page }) => {
+test('imagem: vista Foto mostra a área útil e a plotagem ao vivo; 4 folhas viram 4 páginas e 4 G-codes', async ({ page }) => {
   await page.goto('index.html#imagem')
   await page.getByLabel('Arquivo de imagem').setInputFiles(await foto(page))
   await page.locator('#grupos details[open] .controle[data-chave="modo"] select').selectOption({ label: 'foto em gravura' })
-  await secao(page, 'Foto')
-  await expect(page.getByLabel('Prévia dos tons')).toBeVisible()
-  await expect.poll(() => page.getByLabel('Prévia dos tons').evaluate((c) => c.width)).toBe(240)
+  await expect(page.locator('#vista-foto')).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.locator('.fv-nota')).toContainText('área útil')
+  // sem Converter: com a foto escondida, sobra só a plotagem ao vivo na tela
+  await page.locator('.fv-barra label', { hasText: 'foto' }).locator('input').fill('0')
+  const escuros = () => page.locator('.fv-tela').evaluate((c) => { const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let k = 0; for (let i = 0; i < d.length; i += 4) if (d[i] < 80 && d[i + 1] < 80) k++; return k })
+  await expect.poll(escuros, { timeout: 15000 }).toBeGreaterThan(200)
+  // 4 folhas: grade, 4 páginas e um G-code por folha
+  await secao(page, 'Imagem')
+  await page.locator('#grupos details[open] .controle[data-chave="folhas"] input').fill('4')
+  await expect(page.locator('.im-resumo-mesa')).toContainText(/folhas/)
+  await page.locator('#vista-pagina').click()
   await page.getByRole('button', { name: 'Converter' }).click()
   await page.waitForSelector('#previa g[data-camada="tom"] path', { timeout: 30000 })
-  await expect(page.locator('#previa g[data-camada="linhas"] path').first()).toBeAttached()
-  const canetas = await page.locator('#previa g[data-camada]').evaluateAll((gs) => gs.map((g) => g.dataset.camada))
-  expect(canetas.sort()).toEqual(['linhas', 'tom'])
+  const n = Number((await page.locator('#pag-info').textContent()).match(/de (\d+)/)[1])
+  expect(n).toBeGreaterThan(1)
+  expect(n).toBeLessThanOrEqual(4)
+  const baixados = []
+  page.on('download', (d) => baixados.push(d.suggestedFilename()))
+  await page.locator('#exportar summary', { hasText: 'Todas as páginas' }).click()
+  await page.getByRole('button', { name: 'Todos os G-code' }).click()
+  await expect.poll(() => baixados.length, { timeout: 20000 }).toBe(n)
 })

@@ -310,3 +310,17 @@ dialog::backdrop { background: var(--sombra-cor); }
 .im-previa-foto { display: block; inline-size: 100%; block-size: auto; margin: .5rem 0 .25rem; border: 1px solid var(--regua); image-rendering: auto; }
 .im-dicas { margin: .25rem 0 .5rem; }
 .im-dicas summary { cursor: pointer; color: var(--tinta-2); font-size: var(--t-pequeno); }
+
+/* vista Foto (oficina Imagem) */
+.fv { display: grid; gap: var(--e2); background: var(--pergaminho); color: var(--tinta); padding: var(--e2); }
+.fv-barra { display: flex; flex-wrap: wrap; align-items: center; gap: var(--e2); font-size: var(--t-pequeno); }
+.fv-barra button[aria-pressed="true"] { background: var(--rubrica); color: var(--pergaminho); border-color: var(--rubrica); }
+.fv-sep { inline-size: 1px; block-size: 1.4rem; background: var(--regua); }
+.fv-faixa, .fv-marca { display: inline-flex; align-items: center; gap: .3rem; }
+.fv-faixa input { inline-size: 6rem; }
+.fv-tela { display: block; inline-size: 100%; block-size: auto; background: #d9d4c7; border: 1px solid var(--regua); cursor: crosshair; touch-action: none; }
+.fv-nota { margin: 0; }
+.im-resumo-mesa { font-weight: 600; color: var(--tinta); }
+.im-cores-auto { display: flex; flex-wrap: wrap; gap: .25rem .75rem; align-items: center; margin: .25rem 0; }
+.im-cor-auto { display: inline-flex; align-items: center; gap: .3rem; }
+.im-editor-el { border-top: 1px solid var(--regua); margin-top: .5rem; padding-top: .5rem; }

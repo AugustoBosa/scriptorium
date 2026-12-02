@@ -1,10 +1,14 @@
-// Oficina Imagem: uma imagem (desenho ou foto) vira hachuras por caneta + contorno. A conversão roda num Web Worker;
-// só roda no botão Converter (com estimativa de tempo e barra de progresso). Saída: uma camada por caneta (um G-code por cor).
+// Oficina Imagem: uma imagem (desenho ou foto) vira hachuras por caneta + contorno. A versão final roda num Web Worker no
+// botão Converter (estimativa e barra de progresso); a vista Foto mostra uma prévia rápida ao vivo, noutro worker.
+// O desenho é girado e posto na área útil da mesa (janela da máquina ∩ papel); maior que ela, vira várias folhas.
 import { PERFIS } from '../maquina/perfis.js';
 import { papel, CANETAS, BASE_CANETAS, chaveCaneta } from '../materiais/documento.js';
 import { PADRAO, TIPOS_HACHURA, amostra } from '../imagem/motor.js';
 import { PADRAO_TRACO } from '../imagem/traco.js';
-import { PADRAO_FOTO, APAGAR, preparar, niveisDeTom } from '../imagem/foto.js';
+import { PADRAO_FOTO, APAGAR } from '../imagem/foto.js';
+import { planejar, distribuir } from '../imagem/layout.js';
+import { migrarRegioes, recortarElementos } from '../imagem/selecao.js';
+import { criarVistaFoto } from './fotovista.js';
 import { corDaMistura, niveis } from '../imagem/cor.js';
 import { ret } from '../geo.js';
 import * as pExportar from './exportar.js';
@@ -21,7 +25,8 @@ const caixaAmostra = [ret(0, 0, 24, 14)];
 
 export const conv0 = () => {
   const { pxmm, x, y, contorno, ...resto } = structuredClone(PADRAO);
-  return { ...resto, largura: 100, contorno, modo: 'cores', traco: { ...PADRAO_TRACO }, gravura: { ...PADRAO_FOTO }, regioes: [], recorte: { esq: 0, dir: 0, topo: 0, base: 0 } };
+  return { ...resto, largura: 100, contorno, modo: 'cores', traco: { ...PADRAO_TRACO }, gravura: { ...PADRAO_FOTO }, elementos: [], recorte: { esq: 0, dir: 0, topo: 0, base: 0 },
+    layout: { giro: 0, autoGiro: true, folhas: 1, maximizar: true, margem: 3 } };
 };
 const pxmmDe = (cv) => cv.pxmm ?? ({ traco: 10, gravura: 6 }[cv.modo] ?? 4); // traço pede mais pontos para a linha central
 const ehFoto = (cv) => cv.modo === 'gravura' || (cv.modo === 'cores' && cv.foto);
@@ -95,6 +100,35 @@ const P = {
     ajuda: 'Pedaço de contorno menor que isto sai (fio de cabelo, grão).' },
   espaco: { chave: 'espaco', nivel: 'basico', tipo: 'faixa', min: 0.6, max: 3, passo: 0.1, padrao: PADRAO_FOTO.espaco, unidade: 'mm', rotulo: 'espaço da hachura',
     ajuda: 'Distância entre as linhas de cada camada de tom. Maior = mais leve e mais rápido.' },
+  giro: { chave: 'giro', nivel: 'basico', tipo: 'faixa', min: -180, max: 180, passo: 1, padrao: 0, unidade: '°', rotulo: 'girar',
+    ajuda: 'Gira o desenho em qualquer ângulo (endireita foto torta). Com o giro automático, o app ainda testa +90° e fica com o que der o desenho maior.' },
+  autoGiro: { chave: 'autoGiro', nivel: 'basico', tipo: 'marca', rotulo: 'girar sozinho para caber melhor',
+    ajuda: 'Testa o giro escolhido e ele +90°, e o papel em pé e deitado, e fica com o que aproveita mais a área útil da mesa.' },
+  maximizar: { chave: 'maximizar', nivel: 'basico', tipo: 'marca', rotulo: 'maximizar',
+    ajuda: 'O desenho fica do maior tamanho que cabe nas folhas. Desligado, você escolhe a largura e o app calcula quantas folhas precisa.' },
+  folhas: { chave: 'folhas', nivel: 'basico', tipo: 'faixa', min: 1, max: 16, passo: 1, padrao: 1, rotulo: 'folhas',
+    ajuda: 'Em quantas folhas o desenho pode se dividir (emenda seca: cada folha é um pedaço, para montar lado a lado). O app escolhe a grade e o tamanho.' },
+  margem: { chave: 'margem', nivel: 'avancado', tipo: 'faixa', min: 0, max: 15, passo: 1, padrao: 3, unidade: 'mm', rotulo: 'margem da folha',
+    ajuda: 'Espaço sem desenho em volta de cada folha, dentro da área útil.' },
+  gama: { chave: 'gama', nivel: 'basico', tipo: 'faixa', min: 0.4, max: 2.5, passo: 0.05, padrao: 1, rotulo: 'gama (meios-tons)',
+    ajuda: 'Abaixo de 1 clareia os meios-tons; acima, escurece. Não mexe no branco nem no preto.' },
+  local: { chave: 'local', nivel: 'basico', tipo: 'faixa', min: 0, max: 1, passo: 0.05, padrao: 0, rotulo: 'detalhe local',
+    ajuda: 'Puxa o detalhe dentro das sombras e das luzes (cada parte comparada com o que tem em volta). Bom para foto com sol forte ou contraluz.' },
+  nitidez: { chave: 'nitidez', nivel: 'basico', tipo: 'faixa', min: 0, max: 1, passo: 0.05, padrao: 0, rotulo: 'nitidez',
+    ajuda: 'Realça bordas finas. Muito alto acentua grão.' },
+  saturacao: { chave: 'saturacao', nivel: 'basico', tipo: 'faixa', min: 0, max: 2, passo: 0.05, padrao: 1, rotulo: 'saturação',
+    ajuda: 'Força das cores: pesa nas bordas de cor, no "clarear cores" e na cor automática.' },
+  inverter: { chave: 'inverter', nivel: 'avancado', tipo: 'marca', rotulo: 'inverter tons', ajuda: 'O claro vira escuro (negativo).' },
+  auto: { chave: 'auto', nivel: 'basico', tipo: 'marca', rotulo: 'tons automáticos',
+    ajuda: 'Divide os tons pela própria foto (quanto fica branco + 3 camadas). Desligado, você escolhe o limite de cada camada.' },
+  degrade: { chave: 'degrade', nivel: 'basico', tipo: 'faixa', min: 0, max: 1, passo: 0.05, padrao: 0, rotulo: 'degradê',
+    ajuda: '0 = camadas de tom chapadas, com borda marcada. Acima de 0, cada camada entra aos poucos e o tom vira um degradê suave.' },
+  folgaFoto: { chave: 'folga', nivel: 'avancado', tipo: 'faixa', min: 0, max: 2, passo: 0.1, padrao: PADRAO_FOTO.folga, unidade: 'mm', rotulo: 'folga do contorno',
+    ajuda: 'Espaço branco entre o contorno e a hachura, para a linha aparecer dentro das áreas escuras.' },
+  corAuto: { chave: 'corAuto', nivel: 'basico', tipo: 'marca', rotulo: 'cor automática',
+    ajuda: 'Onde a foto é colorida, entra uma hachura leve na caneta de cor mais parecida (marque as canetas abaixo). O cinza fica só na caneta principal.' },
+  corMin: { chave: 'corMin', nivel: 'avancado', tipo: 'faixa', min: 4, max: 40, passo: 1, padrao: PADRAO_FOTO.corMin, rotulo: 'cor mínima',
+    ajuda: 'Quão colorida a área precisa ser para ganhar cor. Mais alto: só as cores fortes.' },
   esq: { chave: 'esq', nivel: 'basico', tipo: 'faixa', min: 0, max: 45, passo: 1, padrao: 0, unidade: '%', rotulo: 'cortar à esquerda', ajuda: 'Corta a foto para o assunto ocupar mais a folha.' },
   dir: { chave: 'dir', nivel: 'basico', tipo: 'faixa', min: 0, max: 45, passo: 1, padrao: 0, unidade: '%', rotulo: 'cortar à direita', ajuda: 'Corta a foto para o assunto ocupar mais a folha.' },
   topo: { chave: 'topo', nivel: 'basico', tipo: 'faixa', min: 0, max: 45, passo: 1, padrao: 0, unidade: '%', rotulo: 'cortar em cima', ajuda: 'Corta a foto para o assunto ocupar mais a folha.' },
@@ -140,7 +174,9 @@ export function criar() {
   Object.assign(estado, pExportar.maquinaSalva());
   estado.pagina = papel('A5');
   trabalho.restaurar('imagem', estado);
-  estado.conv = { ...conv0(), ...estado.conv, contorno: { ...conv0().contorno, ...estado.conv.contorno }, traco: { ...conv0().traco, ...estado.conv.traco }, gravura: { ...conv0().gravura, ...estado.conv.gravura }, recorte: { ...conv0().recorte, ...estado.conv.recorte } };
+  estado.conv = { ...conv0(), ...estado.conv, contorno: { ...conv0().contorno, ...estado.conv.contorno }, traco: { ...conv0().traco, ...estado.conv.traco }, gravura: { ...conv0().gravura, ...estado.conv.gravura }, recorte: { ...conv0().recorte, ...estado.conv.recorte }, layout: { ...conv0().layout, ...estado.conv.layout } };
+  if (estado.conv.regioes?.length && !estado.conv.elementos?.length) estado.conv.elementos = migrarRegioes(estado.conv.regioes, APAGAR); // regiões pintadas antes viram elementos
+  delete estado.conv.regioes;
 
   // ---- conversão no worker: só roda quando a pessoa clica em Converter ----
   let worker = null, pedido = 0, chaveFeita = null, resultado = null, erro = null, calculando = false, progresso = 0, t0 = 0, pxFeito = 0;
@@ -151,12 +187,19 @@ export function criar() {
   };
   // recorte (em % de cada lado) → retângulo da foto que entra na conversão
   const fonte = (b) => { const r = estado.conv.recorte, u0 = r.esq / 100, v0 = r.topo / 100, u1 = 1 - r.dir / 100, v1 = 1 - r.base / 100; return { u0, v0, u1, v1, sx: u0 * b.width, sy: v0 * b.height, sw: Math.max(1, (u1 - u0) * b.width), sh: Math.max(1, (v1 - v0) * b.height) }; };
-  const caixaDesenho = (b) => {
-    const f = fonte(b), pg = estado.pagina, m = pg.margens, l = estado.conv.largura, a = (l * f.sh) / f.sw;
-    return { x: m.esq + (pg.largura - m.esq - m.dir - l) / 2, y: m.topo + (pg.altura - m.topo - m.base - a) / 2, l, a };
+  const propDe = (b) => { const f = fonte(b); return f.sh / f.sw; };
+  // onde o desenho cai: giro, tamanho e folhas na área útil (janela da máquina ∩ papel); null se não dá
+  let erroPlano = '';
+  const planoDe = (b) => {
+    const L = estado.conv.layout;
+    try { erroPlano = ''; return planejar({ prop: propDe(b), ...L, largura: estado.conv.largura, perfil: estado.perfil, papel: estado.pagina }); } catch (e) { erroPlano = e.message; return null; }
   };
-  const grade = (b) => { const c = caixaDesenho(b), pxmm = pxmmDe(estado.conv); return { c, pxmm, w: Math.max(8, Math.round(c.l * pxmm)), h: Math.max(8, Math.round(c.a * pxmm)) }; };
-  const chaveAtual = () => JSON.stringify([estado.img?.url.length, estado.img?.nome, estado.conv, estado.pagina, CANETAS]);
+  const grade = (b, pxmm = pxmmDe(estado.conv)) => { const pl = planoDe(b), l = pl?.largura ?? estado.conv.largura, a = l * propDe(b); return { pl, pxmm, l, w: Math.max(8, Math.round(l * pxmm)), h: Math.max(8, Math.round(a * pxmm)) }; };
+  const chaveAtual = () => JSON.stringify([estado.img?.url.length, estado.img?.nome, estado.conv, estado.pagina, estado.perfil, CANETAS]);
+  // imagem crua (recortada) no tamanho da conversão
+  const crua = (b, w, h) => { const cv = new OffscreenCanvas(w, h), g = cv.getContext('2d'), f = fonte(b); g.drawImage(b, f.sx, f.sy, f.sw, f.sh, 0, 0, w, h); return g.getImageData(0, 0, w, h).data; };
+  const opDe = (b, pxmm) => ({ ...estado.conv, elementos: recortarElementos(estado.conv.elementos, fonte(b)), pxmm, x: 0, y: 0 });
+  let planoFeito = null, propFeita = 1;
 
   // estimativa: tempo fixo + µs por pixel, aprendido das conversões feitas neste navegador
   const FIXO = 300, CHAVE_VEL = 'writer.imagem.uspx';
@@ -174,12 +217,11 @@ export function criar() {
   async function calcular() {
     const id = ++pedido;
     try {
-      const b = await lerBitmap(), { c, pxmm, w, h } = grade(b);
-      const cv = new OffscreenCanvas(w, h), g = cv.getContext('2d');
-      const f = fonte(b);
-      g.drawImage(b, f.sx, f.sy, f.sw, f.sh, 0, 0, w, h);
-      const { data } = g.getImageData(0, 0, w, h);
+      const b = await lerBitmap(), { pl, pxmm, w, h } = grade(b);
+      if (!pl) throw new Error(erroPlano || 'o desenho não cabe na mesa');
+      const data = crua(b, w, h);
       if (id !== pedido) return;
+      planoFeito = pl; propFeita = propDe(b);
       pxFeito = w * h;
       worker ??= new Worker(new URL('../imagem/worker.js', import.meta.url), { type: 'module' });
       worker.onmessage = ({ data: m }) => {
@@ -194,13 +236,34 @@ export function criar() {
         }
         avisar();
       };
-      worker.postMessage({ id, img: { largura: w, altura: h, dados: data }, op: { ...estado.conv, regioes: regioesRecortadas(fonte(b)), pxmm, x: c.x, y: c.y }, canetas: structuredClone(CANETAS) }, [data.buffer]);
+      worker.postMessage({ id, img: { largura: w, altura: h, dados: data }, op: opDe(b, pxmm), canetas: structuredClone(CANETAS) }, [data.buffer]);
     } catch (e) { if (id === pedido) { calculando = false; erro = e.message; avisar(); } }
   }
-  // as pinceladas são guardadas em 0..1 da foto inteira; o motor recebe em 0..1 do recorte
-  function regioesRecortadas({ u0, v0, u1, v1 }) {
-    const su = u1 - u0, sv = v1 - v0, conv = (ps) => ps.map(([u, v, r]) => [(u - u0) / su, (v - v0) / sv, r / su]);
-    return (estado.conv.regioes ?? []).map((g) => ({ ...g, mais: conv(g.mais), menos: conv(g.menos ?? []) }));
+
+  // ---- prévia ao vivo (vista Foto): o mesmo motor em resolução baixa, noutro worker; só o pedido mais novo vale ----
+  const previa = { worker: null, ocupado: false, pendente: false, timer: 0, resultado: null, largura: 1, chave: '' };
+  const chavePrevia = () => JSON.stringify([estado.img?.url.length, estado.conv, estado.pagina, estado.perfil, CANETAS]);
+  function pedirPrevia() {
+    if (!estado.img || bitmapDe !== estado.img.url || previa.chave === chavePrevia()) return;
+    clearTimeout(previa.timer);
+    previa.timer = setTimeout(rodarPrevia, 80);
+  }
+  function rodarPrevia() {
+    if (previa.ocupado) { previa.pendente = true; return; }
+    const pl = planoDe(bitmap);
+    if (!pl) return;
+    const a = pl.largura * propDe(bitmap), px = Math.min(pxmmDe(estado.conv), Math.sqrt(90000 / (pl.largura * a)), 6);
+    const w = Math.max(8, Math.round(pl.largura * px)), h = Math.max(8, Math.round(a * px)), data = crua(bitmap, w, h), chave = chavePrevia();
+    previa.worker ??= new Worker(new URL('../imagem/worker.js', import.meta.url), { type: 'module' });
+    previa.ocupado = true;
+    previa.worker.onmessage = ({ data: m }) => {
+      if ('progresso' in m) return;
+      previa.ocupado = false;
+      if (!m.erro) { previa.resultado = m.r; previa.largura = pl.largura; previa.chave = chave; }
+      if (previa.pendente || chave !== chavePrevia()) { previa.pendente = false; rodarPrevia(); }
+      avisar();
+    };
+    previa.worker.postMessage({ id: 1, img: { largura: w, altura: h, dados: data }, op: opDe(bitmap, px), canetas: structuredClone(CANETAS) }, [data.buffer]);
   }
   function converter() {
     if (!estado.img || calculando) return;
@@ -208,13 +271,18 @@ export function criar() {
     avisar();
     calcular();
   }
+  // uma página por folha: papel = área útil + margem; o desenho girado e cortado na emenda
+  const folhaDe = (pl) => { const m = pl.margem; return { largura: pl.cel.l + 2 * m, altura: pl.cel.a + 2 * m, margens: { topo: m, dir: m, base: m, esq: m } }; };
   function compor() {
-    const doc = (camadas, avisos) => ({ papel: estado.pagina, canetas: { ...CANETAS }, paginas: [{ camadas }], avisos });
-    if (!estado.img) return doc([], []);
-    const avisos = [...(erro ? [`Erro na conversão: ${erro}`] : []), ...(resultado?.avisos ?? [])];
-    if (resultado && !calculando && chaveAtual() !== chaveFeita) avisos.unshift('Os ajustes mudaram: clique em Converter para atualizar a prévia.');
-    if (resultado && estado.conv.largura > estado.pagina.largura - estado.pagina.margens.esq - estado.pagina.margens.dir) avisos.push('o desenho é mais largo que o espaço entre as margens');
-    return doc(resultado?.camadas ?? [], avisos);
+    const pl = bitmap && estado.img && bitmapDe === estado.img.url ? planoDe(bitmap) : null;
+    const doc = (paginas, avisos, p = pl) => ({ papel: p ? folhaDe(p) : estado.pagina, canetas: { ...CANETAS }, paginas, avisos });
+    if (!estado.img) return doc([{ camadas: [] }], []);
+    const avisos = [...(erro ? [`Erro na conversão: ${erro}`] : []), ...(erroPlano ? [erroPlano] : []), ...(resultado?.avisos ?? [])];
+    if (resultado && !calculando && chaveAtual() !== chaveFeita) avisos.unshift('Os ajustes mudaram: clique em Converter para a versão final (a vista Foto já mostra a prévia).');
+    if (!resultado || !planoFeito) return doc([{ camadas: [] }], avisos);
+    const paginas = distribuir(resultado.camadas, planoFeito, propFeita);
+    if (paginas.length > 1) avisos.push(`${paginas.length} folhas (${planoFeito.nx}×${planoFeito.ny}), emenda seca: a página k é a folha k, da esquerda para a direita e de cima para baixo.`);
+    return doc(paginas, avisos, planoFeito);
   }
 
   // botão Converter + estimativa + barra de progresso, na barra de baixo (sempre visível), antes da exportação
@@ -246,6 +314,7 @@ export function criar() {
   const c = () => estado.conv, cc = () => estado.conv.contorno;
   const ctrl = (def, alvo, aoMudar) => controle(def, ligar(alvo, def.chave, ctx), aoMudar);
 
+  const gv = () => estado.conv.gravura, rc = () => estado.conv.recorte;
   function montarImagem(div, _e, aoMudar) {
     const arquivo = el('input'); arquivo.type = 'file'; arquivo.accept = 'image/*'; arquivo.setAttribute('aria-label', 'Arquivo de imagem');
     const nome = el('p', 'controle-nota'), mini = el('img', 'im-original'); mini.alt = 'Imagem original';
@@ -264,9 +333,14 @@ export function criar() {
       } catch (e) { $('erro').textContent = `Não foi possível abrir a imagem: ${e.message}`; }
     });
     const itens = [ctrl(P.modo, c, aoMudar), ctrl(P.largura, c, aoMudar), ctrl(P.foto, c, aoMudar), controle(P.pxmm, { ler: () => pxmmDe(c()), gravar: (v) => { c().pxmm = v; }, ctx }, aoMudar)];
-    div.append(arquivo, nome, mini, ...itens.map((i) => i.el));
+    const lay = () => estado.conv.layout, mesa = ['giro', 'autoGiro', 'maximizar', 'folhas', 'margem'].map((k) => ctrl(P[k], lay, aoMudar));
+    const corte = ['esq', 'dir', 'topo', 'base'].map((k) => ctrl(P[k], rc, aoMudar)), resumo = el('p', 'controle-nota im-resumo-mesa');
+    div.append(arquivo, nome, mini, itens[0].el, el('h3', null, 'Na mesa'), resumo, mesa[0].el, mesa[1].el, mesa[2].el, mesa[3].el, itens[1].el, mesa[4].el, itens[2].el, itens[3].el, el('h3', null, 'Recorte'), ...corte.map((i) => i.el));
     return () => {
-      itens.forEach((i) => i.atualizar());
+      itens.forEach((i) => i.atualizar()); mesa.forEach((i) => i.atualizar()); corte.forEach((i) => i.atualizar());
+      itens[1].el.hidden = lay().maximizar; // com maximizar, o tamanho sai das folhas
+      const pl = bitmap && estado.img && bitmapDe === estado.img.url ? planoDe(bitmap) : null;
+      resumo.textContent = !estado.img ? '' : erroPlano || (pl ? `${pl.nx * pl.ny > 1 ? `${pl.nx}×${pl.ny} folhas` : '1 folha'} · desenho ${pl.caixa.l.toFixed(0)}×${pl.caixa.a.toFixed(0)} mm · giro ${Math.round(pl.giro)}° · área útil ${pl.cel.l.toFixed(0)}×${pl.cel.a.toFixed(0)} mm por folha (${estado.perfil?.nome ?? ''})` : '');
       itens[2].el.hidden = c().modo !== 'cores'; // "é uma foto" só vale para cores
       nome.textContent = estado.img ? estado.img.nome : 'Nenhuma imagem. Escolha um desenho, emblema ou foto (PNG, JPG…).';
       mini.hidden = !estado.img;
@@ -276,43 +350,41 @@ export function criar() {
 
   // painéis que só fazem sentido num dos modos (o motor ignora o outro)
   const soNoModo = (div, modo) => { div.parentElement.hidden = c().modo !== modo; };
-  const gv = () => estado.conv.gravura, rc = () => estado.conv.recorte;
 
-  // Foto: preparo (gravura e foto colorida), com prévia dos níveis antes de converter
+  // Foto: preparo (gravura e foto colorida); o resultado aparece ao vivo na vista Foto
   function montarFoto(div, _e, aoMudar) {
     const dicas = el('details', 'im-dicas'), sd = el('summary', null, 'Dicas para uma foto legível');
-    dicas.append(sd, ...['Assunto grande e perto: rosto ou bicho ocupando boa parte da foto.', 'Fundo simples. Fundo cheio (multidão, móveis) apague no painel Regiões com "apagar (vira papel)".',
-      'Luz de lado dá volume; luz de frente achata. Foto escura: suba o brilho e o contraste.', 'Corte o que sobra nas bordas: o desenho fica maior e mais nítido.'].map((t) => el('p', 'controle-nota', t)));
-    const ajuste = ['brilho', 'contraste', 'papel', 'realce', 'suavizar'].map((k) => ctrl(P[k], gv, aoMudar));
-    const linhas = ['contornosFoto', 'forteFoto', 'detalhe', 'linhaMin'].map((k) => ctrl(P[k], gv, aoMudar));
+    dicas.append(sd, ...['Assunto grande e perto: rosto ou bicho ocupando boa parte da foto.', 'Fundo cheio (multidão, móveis): "Separar fundo" na vista Foto, ou pinte o fundo num elemento com estilo "apagar".',
+      'Luz de lado dá volume; luz de frente achata. Foto escura: suba o brilho, o contraste e o detalhe local.', 'Corte o que sobra nas bordas (Recorte, no painel Imagem): o desenho fica maior e mais nítido.'].map((t) => el('p', 'controle-nota', t)));
+    const tons = ['brilho', 'contraste', 'gama', 'local', 'nitidez', 'saturacao', 'realce', 'suavizar', 'inverter'].map((k) => ctrl(P[k], gv, aoMudar));
+    const auto = ctrl(P.auto, gv, aoMudar), papelC = ctrl(P.papel, gv, aoMudar);
+    const nivel = (k) => controle({ chave: `nivel${k}`, nivel: 'basico', tipo: 'faixa', min: 5, max: 95, passo: 1, padrao: PADRAO_FOTO.niveis[k], rotulo: `camada ${3 - k}`, ajuda: `Abaixo desta claridade (0 = preto, 100 = branco) entra a camada ${3 - k} de hachura.` },
+      { ler: () => gv().niveis[k], gravar: (v) => { gv().niveis = gv().niveis.map((x, q) => (q === k ? v : x)); }, ctx }, aoMudar);
+    const niveisM = [2, 1, 0].map(nivel), degrade = ctrl(P.degrade, gv, aoMudar);
+    const linhas = ['contornosFoto', 'forteFoto', 'detalhe', 'linhaMin', 'folgaFoto'].map((k) => ctrl(P[k], gv, aoMudar));
     const espaco = ctrl(P.espaco, gv, aoMudar);
-    const caneta = seletorCaneta('caneta', () => gv().caneta, (v) => { gv().caneta = v; }, aoMudar);
-    const corte = ['esq', 'dir', 'topo', 'base'].map((k) => ctrl(P[k], rc, aoMudar));
-    const previa = el('canvas', 'im-previa-foto'); previa.setAttribute('aria-label', 'Prévia dos tons');
-    const legenda = el('p', 'controle-nota', 'Prévia dos tons: branco fica papel; cada cinza mais escuro soma uma camada de hachura.');
-    div.append(dicas, previa, legenda, ...ajuste.map((i) => i.el), ...linhas.map((i) => i.el), espaco.el, caneta.el, el('h3', null, 'Recorte'), ...corte.map((i) => i.el));
-    let sig = '', foto = null, timer = 0;
-    const desenharPrevia = async () => { // barato: foto pequena (até 240 px), mesmo preparo e níveis do motor, sem worker
-      if (!estado.img) return;
-      const b = await lerBitmap(), f = fonte(b), W = 240, H = Math.max(8, Math.round((W * f.sh) / f.sw)), P2 = W / estado.conv.largura;
-      foto ??= new OffscreenCanvas(W, H);
-      foto.width = W; foto.height = H;
-      const g = foto.getContext('2d'); g.drawImage(b, f.sx, f.sy, f.sw, f.sh, 0, 0, W, H);
-      const img = { largura: W, altura: H, dados: g.getImageData(0, 0, W, H).data }, o = { ...PADRAO_FOTO, ...gv() };
-      const { V, apagado } = preparar(img, o, P2, regioesRecortadas(f));
-      const rot = niveisDeTom(V, W, H, o, P2, apagado), out = g.createImageData(W, H), tons = [255, 190, 120, 50];
-      for (let i = 0; i < rot.length; i++) { const t = tons[rot[i]]; out.data[4 * i] = out.data[4 * i + 1] = out.data[4 * i + 2] = t; out.data[4 * i + 3] = 255; }
-      previa.width = W; previa.height = H; previa.getContext('2d').putImageData(out, 0, 0);
-    };
+    const caneta = seletorCaneta('caneta principal', () => gv().caneta, (v) => { gv().caneta = v; }, aoMudar);
+    const corAuto = ctrl(P.corAuto, gv, aoMudar), corMin = ctrl(P.corMin, gv, aoMudar), cores = el('div', 'im-cores-auto');
+    div.append(dicas, el('h3', null, 'Tons'), ...tons.map((i) => i.el), auto.el, papelC.el, ...niveisM.map((i) => i.el), degrade.el,
+      el('h3', null, 'Contorno'), ...linhas.map((i) => i.el), el('h3', null, 'Hachura e cor'), espaco.el, caneta.el, corAuto.el, cores, corMin.el);
+    let sigCores = '';
     return () => {
       div.parentElement.hidden = !ehFoto(c());
-      [...ajuste, ...linhas, espaco, ...corte].forEach((i) => i.atualizar()); caneta.atualizar();
+      [...tons, auto, papelC, ...niveisM, degrade, ...linhas, espaco, corAuto, corMin].forEach((i) => i.atualizar()); caneta.atualizar();
       const gr = c().modo === 'gravura';
-      espaco.el.hidden = caneta.el.hidden = !gr; // na foto colorida a hachura e as canetas vêm dos outros painéis
-      ajuste[2].el.hidden = false; previa.hidden = legenda.hidden = !estado.img;
+      espaco.el.hidden = caneta.el.hidden = corAuto.el.hidden = degrade.el.hidden = !gr; // na foto colorida a hachura e as canetas vêm dos outros painéis
+      papelC.el.hidden = !gv().auto && gr; niveisM.forEach((i) => { i.el.hidden = gv().auto || !gr; });
+      cores.hidden = corMin.el.hidden = !gr || !gv().corAuto;
       linhas.slice(1).forEach((i) => { i.el.hidden = !gv().linhas; });
-      const s2 = JSON.stringify([estado.img?.url.length, gv(), rc(), c().regioes, c().largura]);
-      if (s2 !== sig && !div.parentElement.hidden) { sig = s2; clearTimeout(timer); timer = setTimeout(() => desenharPrevia().catch(() => {}), 150); }
+      const sg = JSON.stringify([Object.keys(CANETAS), gv().canetasCor, gv().caneta]);
+      if (sg !== sigCores) {
+        sigCores = sg;
+        cores.replaceChildren(el('span', 'controle-nota', 'canetas de cor:'), ...Object.entries(CANETAS).filter(([k]) => k !== gv().caneta).map(([k, p]) => {
+          const l = el('label', 'im-cor-auto'), x = el('input'); x.type = 'checkbox'; x.checked = (gv().canetasCor ?? []).includes(k);
+          x.addEventListener('change', () => { gv().canetasCor = x.checked ? [...(gv().canetasCor ?? []), k] : (gv().canetasCor ?? []).filter((q) => q !== k); aoMudar(); });
+          l.append(x, amostraCor(p.cor, p.nome), ' ' + p.nome); return l;
+        }));
+      }
     };
   }
   const tr = () => estado.conv.traco;
@@ -333,74 +405,58 @@ export function criar() {
     };
   }
 
-  // regiões: a pessoa pinta áreas da imagem e escolhe a caneta de cada uma (pinceladas [u, v, raio] em 0..1 da largura)
-  function montarRegioes(div, _e, aoMudar) {
-    const rg = () => (c().regioes ??= []);
-    const novaRegiao = () => { rg().push({ caneta: Object.keys(CANETAS)[0], mais: [], menos: [] }); ativa = rg().length - 1; };
-    let ativa = 0, borracha = false, raio = 0.02, foto = null, fotoDe = null;
-    const tela = el('canvas', 'im-regioes'); tela.setAttribute('aria-label', 'Imagem para pintar regiões');
-    const g = tela.getContext('2d');
-    const lista = el('div', 'im-lista-regioes'), fer = el('div', 'im-ferramentas');
-    const bPincel = botao('Pincel', () => { borracha = false; atualizarFer(); }), bBorracha = botao('Borracha', () => { borracha = true; atualizarFer(); });
-    const tam = el('input'); tam.type = 'range'; tam.min = 0.005; tam.max = 0.08; tam.step = 0.005; tam.value = raio; tam.setAttribute('aria-label', 'Tamanho do pincel');
-    tam.addEventListener('input', () => { raio = Number(tam.value); });
-    fer.append(bPincel, bBorracha, el('span', 'controle-nota', 'tamanho'), tam);
-    const atualizarFer = () => { bPincel.setAttribute('aria-pressed', String(!borracha)); bBorracha.setAttribute('aria-pressed', String(borracha)); };
-    atualizarFer();
-    const nova = botao('Nova região', () => { novaRegiao(); aoMudar(); });
-    div.append(el('p', 'controle-nota', 'Pinte uma área e escolha a caneta dela: tudo o que estiver dentro sai nessa caneta. Em foto, use "apagar (vira papel)" no fundo para o assunto aparecer. Onde duas se cruzam, ganha a de baixo na lista.'), fer, tela, lista, nova);
-
-    function desenhar() {
-      tela.hidden = !estado.img;
-      if (!estado.img) return;
-      if (fotoDe !== estado.img.url) { fotoDe = estado.img.url; foto = new Image(); foto.onload = desenhar; foto.src = estado.img.url; return; }
-      if (!foto.complete || !foto.naturalWidth) return;
-      const W = 600, H = Math.round((W * foto.naturalHeight) / foto.naturalWidth);
-      if (tela.width !== W || tela.height !== H) { tela.width = W; tela.height = H; }
-      g.globalAlpha = 1; g.drawImage(foto, 0, 0, W, H);
-      for (const r of rg()) {
-        if (!CANETAS[r.caneta] && r.caneta !== APAGAR) continue;
-        const o = new OffscreenCanvas(W, H), q = o.getContext('2d');
-        q.fillStyle = r.caneta === APAGAR ? '#ffffff' : CANETAS[r.caneta].cor;
-        for (const [u, v, rr] of r.mais) { q.beginPath(); q.arc(u * W, v * H, rr * W, 0, 7); q.fill(); }
-        q.globalCompositeOperation = 'destination-out';
-        for (const [u, v, rr] of r.menos) { q.beginPath(); q.arc(u * W, v * H, rr * W, 0, 7); q.fill(); }
-        g.globalAlpha = 0.45; g.drawImage(o, 0, 0);
-      }
-      g.globalAlpha = 1;
-    }
-    let pintando = false, ultimo = null;
-    const pincelar = (ev) => {
-      const r = rg()[ativa], b = tela.getBoundingClientRect(), u = (ev.clientX - b.left) / b.width, v = (ev.clientY - b.top) / b.height;
-      if (!r || (ultimo && Math.hypot(u - ultimo[0], v - ultimo[1]) < raio / 3)) return;
-      ultimo = [u, v];
-      (borracha ? r.menos : r.mais).push([+u.toFixed(4), +v.toFixed(4), raio]);
-      desenhar();
-    };
-    tela.addEventListener('pointerdown', (ev) => {
-      if (!rg()[ativa]) novaRegiao();
-      pintando = true; ultimo = null; tela.setPointerCapture?.(ev.pointerId); pincelar(ev);
-    });
-    tela.addEventListener('pointermove', (ev) => { if (pintando) pincelar(ev); });
-    const parar = () => { if (pintando) { pintando = false; aoMudar(); } };
-    tela.addEventListener('pointerup', parar); tela.addEventListener('pointercancel', parar);
-
+  // Elementos: áreas separadas na vista Foto (pincel, laço, varinha, fundo automático), cada uma com estilo próprio
+  const sel = { ativo: 0, ferramenta: 'pincel', tirar: false, raio: 4, tol: 12, foto: 0.35, plot: true };
+  const els = () => (c().elementos ??= []);
+  const estiloNovo = () => (c().modo === 'cores' ? { tipo: 'apagar' } : { tipo: 'estilo', caneta: Object.keys(CANETAS)[(els().length + 1) % Object.keys(CANETAS).length], hachura: 'paralela', contorno: true });
+  const novoElemento = () => { els().push({ nome: `Elemento ${els().length + 1}`, formas: [], menos: [], estilo: estiloNovo() }); sel.ativo = els().length - 1; return els()[sel.ativo]; };
+  const separarFundo = () => { els().push({ nome: 'Fundo', formas: [{ f: 1 }], menos: [], estilo: { tipo: 'apagar' } }); sel.ativo = els().length - 1; avisar(); };
+  function montarElementos(div, _e, aoMudar) {
+    const lista = el('div', 'im-lista-regioes'), editor = el('div', 'im-editor-el');
+    const nova = botao('Novo elemento', () => { novoElemento(); aoMudar(); }), fundo = botao('Separar fundo', separarFundo);
+    div.append(el('p', 'controle-nota', 'Separe partes da imagem na vista Foto (pincel, laço, varinha ou "Separar fundo") e dê a cada uma um estilo: apagar, outra caneta, outro tipo, ângulo e espaço de hachura, mais claro ou mais escuro. Onde dois se cruzam, ganha o de baixo na lista.'),
+      lista, el('div', 'im-ferramentas', nova, fundo), editor);
+    const TIPOS_EL = [{ valor: 'estilo', rotulo: 'estilo próprio' }, { valor: 'apagar', rotulo: 'apagar (vira papel)' }];
+    const e = () => els()[sel.ativo] ?? { estilo: {} }, es = () => (e().estilo ??= { tipo: 'estilo' });
+    const tipo = controle({ chave: 'tipoEl', nivel: 'basico', tipo: 'opcao', rotulo: 'estilo', ajuda: 'Apagar: nada sai dentro do elemento. Estilo próprio: caneta e hachura deste elemento.', opcoes: TIPOS_EL },
+      { ler: () => es().tipo, gravar: (v) => { es().tipo = v; }, ctx }, aoMudar);
+    const canetaEl = seletorCaneta('caneta', () => es().caneta, (v) => { es().caneta = v; }, aoMudar);
+    const hach = controle({ ...P.tipo, chave: 'hachuraEl' }, { ler: () => es().hachura ?? 'paralela', gravar: (v) => { es().hachura = v; }, ctx }, aoMudar);
+    const angP = controle({ chave: 'angEl', nivel: 'basico', tipo: 'marca', rotulo: 'ângulo próprio', ajuda: 'Desligado, as camadas seguem os ângulos da foto (45°, 135°, 90°).' },
+      { ler: () => es().angulo != null, gravar: (v) => { es().angulo = v ? 0 : null; }, ctx }, aoMudar);
+    const ang = controle({ ...P.angulo, chave: 'anguloEl', min: -90, max: 90 }, { ler: () => es().angulo ?? 0, gravar: (v) => { es().angulo = v; }, ctx }, aoMudar);
+    const esp = controle({ ...P.espaco, chave: 'espacoEl' }, { ler: () => es().espaco ?? gv().espaco, gravar: (v) => { es().espaco = v; }, ctx }, aoMudar);
+    const clarear = controle({ chave: 'clarearEl', nivel: 'basico', tipo: 'faixa', min: -1, max: 1, passo: 0.05, padrao: 0, rotulo: 'mais claro / escuro', ajuda: 'Desloca os tons só deste elemento: positivo clareia (menos hachura), negativo escurece.' },
+      { ler: () => es().clarear ?? 0, gravar: (v) => { es().clarear = v; }, ctx }, aoMudar);
+    const cont = controle({ chave: 'contEl', nivel: 'basico', tipo: 'marca', rotulo: 'contorno', ajuda: 'Desenha o contorno dentro deste elemento.' }, { ler: () => es().contorno !== false, gravar: (v) => { es().contorno = v; }, ctx }, aoMudar);
+    const canetaC = seletorCaneta('caneta do contorno', () => es().canetaContorno ?? '', (v) => { es().canetaContorno = v; }, aoMudar, [['', 'a mesma']]);
+    const campos = [hach, angP, ang, esp, clarear, cont];
+    editor.append(tipo.el, canetaEl.el, ...campos.map((i) => i.el), canetaC.el);
     let sig = '';
     return () => {
       div.parentElement.hidden = !(c().modo === 'traco' || ehFoto(c()));
-      desenhar();
-      const s = JSON.stringify([rg().map((r) => r.caneta), ativa, Object.keys(CANETAS)]);
-      if (s === sig) return;
-      sig = s;
-      lista.replaceChildren(...rg().map((r, k) => {
-        const linha = el('div', 'im-regiao');
-        const sel = el('input'); sel.type = 'radio'; sel.name = 'regiao-ativa'; sel.checked = k === ativa; sel.setAttribute('aria-label', `Pintar a região ${k + 1}`);
-        sel.addEventListener('change', () => { ativa = k; aoMudar(); });
-        const cs = seletorCaneta(`região ${k + 1}`, () => r.caneta, (v) => { r.caneta = v; }, aoMudar, [[APAGAR, 'apagar (vira papel)']]);
-        cs.atualizar();
-        linha.append(sel, cs.el, botao('×', () => { rg().splice(k, 1); ativa = Math.max(0, Math.min(ativa, rg().length - 1)); aoMudar(); }, `Apagar a região ${k + 1}`));
-        return linha;
-      }));
+      sel.ativo = Math.min(sel.ativo, Math.max(0, els().length - 1));
+      const s2 = JSON.stringify([els().map((x) => [x.nome, x.estilo]), sel.ativo, Object.keys(CANETAS)]);
+      if (s2 !== sig) {
+        sig = s2;
+        lista.replaceChildren(...els().map((x, k) => {
+          const linha = el('div', 'im-regiao');
+          const r = el('input'); r.type = 'radio'; r.name = 'elemento-ativo'; r.checked = k === sel.ativo; r.setAttribute('aria-label', `Editar ${x.nome}`);
+          r.addEventListener('change', () => { sel.ativo = k; aoMudar(); });
+          const nm = el('input'); nm.value = x.nome; nm.maxLength = 40; nm.setAttribute('aria-label', 'Nome do elemento');
+          nm.addEventListener('change', () => { x.nome = nm.value.trim() || x.nome; aoMudar(); });
+          linha.append(r, amostraCor(x.estilo?.tipo === 'apagar' ? '#ffffff' : CANETAS[x.estilo?.caneta]?.cor ?? '#888', x.estilo?.tipo === 'apagar' ? 'apagar' : 'caneta'), nm,
+            botao('×', () => { els().splice(k, 1); aoMudar(); }, `Apagar ${x.nome}`));
+          return linha;
+        }));
+      }
+      editor.hidden = !els().length;
+      tipo.atualizar(); canetaEl.atualizar(); canetaC.atualizar(); campos.forEach((i) => i.atualizar());
+      const estilo = es().tipo === 'estilo', gr = c().modo === 'gravura';
+      canetaEl.el.hidden = !estilo || c().modo === 'cores';
+      campos.forEach((i) => { i.el.hidden = !estilo || !gr; });
+      ang.el.hidden = !estilo || !gr || es().angulo == null;
+      canetaC.el.hidden = !estilo || !gr || es().contorno === false;
     };
   }
 
@@ -492,6 +548,13 @@ export function criar() {
     };
   }
 
+  const vistaFoto = criarVistaFoto({
+    estado, sel, aoMudar: () => avisar(), separarFundo, canetas: () => CANETAS,
+    bitmap: () => (estado.img && bitmapDe === estado.img.url ? bitmap : (estado.img && (lendo ??= lerBitmap().then(() => { lendo = null; avisar(); }, () => { lendo = null; })), null)),
+    fonte, prop: () => propDe(bitmap), plano: () => (bitmap && estado.img && bitmapDe === estado.img.url ? planoDe(bitmap) : null),
+    previa: () => previa, pedirPrevia, chavePrevia, ativo: () => els()[sel.ativo], novo: novoElemento,
+  });
+
   return {
     estado,
     grupos: [
@@ -499,7 +562,7 @@ export function criar() {
       { titulo: 'Canetas', montar: montarCanetas },
       { titulo: 'Foto', montar: montarFoto },
       { titulo: 'Traço', montar: montarTraco },
-      { titulo: 'Regiões', montar: montarRegioes },
+      { titulo: 'Elementos', montar: montarElementos },
       { titulo: 'Cores e paleta', montar: montarCores },
       { titulo: 'Hachura', montar: montarHachura },
       { titulo: 'Contorno', montar: montarContorno },
@@ -507,6 +570,7 @@ export function criar() {
       { titulo: 'Máquina', nivel: 'avancado', montar: pExportar.montar },
     ],
     entrar() {},
+    vista: (elemento) => vistaFoto.render(elemento),
     compor,
     barra: montarBarra,
   };
