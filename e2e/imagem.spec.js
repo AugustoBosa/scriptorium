@@ -82,6 +82,7 @@ async function linhas(page) {
 }
 
 test('imagem: desenho a traço segue a linha central e o elemento do laço muda a caneta', async ({ page }) => {
+  test.setTimeout(60000) // duas conversões: com a suíte inteira em paralelo, 30 s fica no limite
   await page.goto('index.html#imagem')
   await page.getByLabel('Arquivo de imagem').setInputFiles(await linhas(page))
   await page.locator('#grupos details[open] .controle[data-chave="modo"] select').selectOption({ label: 'desenho a traço' })
