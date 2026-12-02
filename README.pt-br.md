@@ -45,8 +45,6 @@ Todas as oficinas têm a mesma ordem de painéis: Personagem, conteúdo, Papel, 
 ## Máquinas (`src/maquina/perfis.js`)
 
 - **megaS**: Anycubic i3 Mega S como plotter, mesa 210 × 210 mm. É o único perfil testado no equipamento.
-- **megaSTroca** e **megaSTrocaLado**: Mega S com o porta-caneta de troca automática (4 vagas, ímãs; modelo em `hardware/pen_holder`, branch `hardware-pen-holder`), preso na frente ou no lado direito do cabeçote. A caneta fica a 70 mm do bico (porta-caneta v5.1, medido numa plotagem real, ±5 mm), então a área útil cai para 210 × 124 mm na frente e 124 × 210 mm no lado (A6 cabe, A5 não); o G-code já desconta essa distância. Experimental: fora essa distância, as posições (`troca` em `src/maquina/perfis.js`) são estimativas do modelo 3D. A caneta de cada camada vai para a vaga da sua posição em `canetas` (preta = vaga 1, vermelha = vaga 2…). No lugar do `M0`, o G-code pega a primeira caneta, troca entre camadas e devolve a última.
-- **p2s**: Bambu P2S, experimental. Janela útil de cerca de 207 × 200 mm. Nunca testada no equipamento.
 - **personalizado**: perfil editável, a partir do megaS.
 
 O papel máximo é a janela útil do perfil. Papel maior que a janela é bloqueado na exportação, com mensagem. Depois do header, a caneta sobe para `zLevantada` antes da 1ª viagem; `zLevantada` tem que ficar acima de `zEscrita`, senão a exportação recusa. A troca de caneta gera `M0` com aviso. A exportação é por página e por camada (SVG e G-code), ou por "Todas as páginas".

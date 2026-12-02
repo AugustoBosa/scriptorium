@@ -40,8 +40,9 @@ test('A6 em A6: 1 passada', () => {
   assert.equal(i.passadas[0].rot, 0);
 });
 
-test('P2S: canto auto x1y1 e tudo na janela 48..255 × 55..255', () => {
-  const p2s = PERFIS.p2s, i = impor({ perfil: p2s, folha: A('A5'), pagina: A('A6') });
+test('janela deslocada: canto auto x1y1 e tudo na janela 48..255 × 55..255', () => {
+  const FOOT = 'G0 Z30 F500' + String.fromCharCode(10) + 'G0 X150 Y250 F6000' + String.fromCharCode(10);
+  const p2s = { ...PERFIS.megaS, mesaX: 256, mesaY: 256, janela: { x0: 48, y0: 55, x1: 255, y1: 255 }, estaciona: { x: 150, y: 60, z: 30 }, footer: FOOT }, i = impor({ perfil: p2s, folha: A('A5'), pagina: A('A6') });
   assert.equal(i.canto, 'x1y1');
   assert.equal(i.passadas.length, 2);
   assert.ok(i.passadas.every(({ caixa: c }) => c.x + c.w === 255 && c.y + c.h === 255));

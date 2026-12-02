@@ -1,5 +1,5 @@
 // Onde a imagem cai na mesa: giro livre, auto giro (o que der o maior desenho), área útil da folha (janela da máquina,
-// que já desconta o recuo do porta-caneta, ∩ papel, em pé ou deitado, menos a margem) e divisão em N folhas iguais
+// ∩ papel, em pé ou deitado, menos a margem) e divisão em N folhas iguais
 // (emenda seca). Puro. Coordenadas em mm, y para baixo; ângulo em graus, horário na tela.
 import { janelaDe } from '../maquina/perfis.js';
 import { recortarCaixa } from '../geo.js';

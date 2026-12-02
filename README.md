@@ -45,8 +45,6 @@ All workshops share the same panel order: Character, content, Paper, own panel, 
 ## Machines (`src/maquina/perfis.js`)
 
 - **megaS**: Anycubic i3 Mega S as a plotter, 210 × 210 mm bed. The only profile tested on the hardware.
-- **megaSTroca** and **megaSTrocaLado**: Mega S with the automatic pen-change holder (4 slots, magnets; model in `hardware/pen_holder`, branch `hardware-pen-holder`), mounted on the front or on the right side of the head. The pen sits 70 mm from the nozzle (pen holder v5.1, measured on a real plot, ±5 mm), so the usable area drops to 210 × 124 mm on the front and 124 × 210 mm on the side (A6 fits, A5 does not); the G-code already accounts for this offset. Experimental: apart from that distance, the positions (`troca` in `src/maquina/perfis.js`) are estimates from the 3D model. Each layer's pen goes to the slot of its position in `canetas` (black = slot 1, red = slot 2…). Instead of `M0`, the G-code picks the first pen, swaps between layers and returns the last one.
-- **p2s**: Bambu P2S, experimental. Usable window of about 207 × 200 mm. Never tested on the hardware.
 - **personalizado**: editable profile, based on megaS.
 
 The maximum paper size is the profile's usable window. Paper larger than the window is blocked on export, with a message. After the header, the pen rises to `zLevantada` before the 1st travel; `zLevantada` must be above `zEscrita`, otherwise the export refuses. A pen change produces `M0` with a warning. Export is per page and per layer (SVG and G-code), or "Todas as páginas" (all pages).

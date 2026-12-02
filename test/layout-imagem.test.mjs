@@ -4,9 +4,10 @@ import { PERFIS } from '../src/maquina/perfis.js';
 import { papel } from '../src/materiais/documento.js';
 import { areasUteis, planejar, transformador, inverso, distribuir, caixaGirada } from '../src/imagem/layout.js';
 
-const frente = PERFIS.megaSTroca, A4 = papel('A4');
+// janela útil menor que a mesa (210 × 124), como uma máquina que não alcança toda a folha
+const frente = { ...PERFIS.megaS, janela: { x0: 0, y0: 16, x1: 210, y1: 140 } }, A4 = papel('A4');
 
-test('área útil desconta o recuo do porta-caneta: 210×124 da janela menos a margem', () => {
+test('área útil respeita a janela do perfil: 210×124 menos a margem', () => {
   const as = areasUteis(frente, A4, 3);
   const deitado = as.find((a) => a.deitado);
   assert.deepEqual([deitado.l, deitado.a], [204, 118]);

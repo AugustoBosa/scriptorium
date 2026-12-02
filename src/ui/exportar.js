@@ -1,7 +1,7 @@
 import { gcodeDocumento, svgDocumento } from '../maquina/gcode.js';
 import { PERFIS, PARAMS as PARAMS_PERFIL, mesclarPerfil } from '../maquina/perfis.js';
 import { PARAMS as PARAMS_OTIM } from '../maquina/otimizar.js';
-import { amostra, minimoFolga } from '../layout.js';
+import { amostra } from '../layout.js';
 import { resolver, escritaDe } from '../personagem.js';
 import { AJUDA, rotulo } from '../ajuda.js';
 import { controle, dica, ligar } from './controle.js';
@@ -38,17 +38,15 @@ function gerarGcode(estado, i, camadas, rapido = false) {
     const g = gcodeDocumento(rapido ? doc.paginas[i] : paginaOtimizada(estado, i), doc.papel, estado.perfil, { canetas: doc.canetas, camadas });
     const fora = g.avisos.find((a) => a.includes('fora da janela'));
     if (fora) return estado.perfil.experimental ? { g, bloqueia: true, erro: 'Perfil experimental: há traços fora da janela da máquina.' } : { g, erro: fora };
-    if (estado.oficina === 'imagem') return { g }; // sem letra: o mínimo da folga não se aplica
-    const ctx = ctxDe(estado)(), m = minimoFolga(ctx), t = escritaDe(ctx.mao, estado.opcoes?.escala ?? estado.cfg?.escala ?? 1).tamanho; // letra efetiva do material
-    if (m && t < m.valor) return { g, erro: `Letra de ${String(t).replace('.', ',')} mm, abaixo do mínimo de ${String(m.valor).replace('.', ',')} mm com a folga do porta-caneta: as letras saem deformadas.` };
+    return { g };
     return { g };
   } catch (e) {
     return { bloqueia: true, erro: `Erro: ${e.message}` };
   }
 }
 
-// Máquina escolhida por último (nome em PERFIS ou 'personalizado'). Vale para todas as telas, inclusive o editor de
-// personagem, que mostra o tamanho mínimo da letra quando a máquina tem folga da ponta (porta-caneta).
+// Máquina escolhida por último (megaS ou personalizado). Vale para todas as telas.
+// personagem.
 const CHAVE_MAQUINA = 'writer.maquina';
 const lembrarMaquina = (nome) => { try { localStorage.setItem(CHAVE_MAQUINA, nome); } catch { /* sem armazenamento */ } };
 export function maquinaSalva() {
@@ -99,8 +97,8 @@ export function montar(elemento, estado, aoMudar) {
   restaurar.type = 'button';
   restaurar.textContent = 'Restaurar perfil';
   restaurar.addEventListener('click', () => {
-    estado.perfil = structuredClone(PERFIS[estado.perfilNome === 'personalizado' ? 'megaS' : estado.perfilNome]);
-    estado.perfilNome = estado.perfil.nome === 'p2s' ? 'p2s' : 'megaS';
+    estado.perfil = structuredClone(PERFIS.megaS);
+    estado.perfilNome = 'megaS';
     try { localStorage.removeItem(CHAVE_PERFIL); } catch { /* ignora */ }
     lembrarMaquina(estado.perfilNome);
     aoMudar();
