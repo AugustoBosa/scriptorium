@@ -135,7 +135,7 @@ test('imagem: vista Foto mostra a área útil e a plotagem ao vivo; 4 folhas vir
   await expect(page.locator('#vista-foto')).toHaveAttribute('aria-pressed', 'true')
   await expect(page.locator('.fv-nota')).toContainText('área útil')
   // sem Converter: com a foto escondida, sobra só a plotagem ao vivo na tela
-  await page.locator('.fv-barra label', { hasText: 'foto' }).locator('input').fill('0')
+  await page.getByRole('switch', { name: 'foto original' }).uncheck()
   const escuros = () => page.locator('.fv-tela').evaluate((c) => { const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let k = 0; for (let i = 0; i < d.length; i += 4) if (d[i] < 80 && d[i + 1] < 80) k++; return k })
   await expect.poll(escuros, { timeout: 15000 }).toBeGreaterThan(200)
   // 4 folhas: grade, 4 páginas e um G-code por folha
@@ -153,4 +153,17 @@ test('imagem: vista Foto mostra a área útil e a plotagem ao vivo; 4 folhas vir
   await page.locator('#exportar summary', { hasText: 'Todas as páginas' }).click()
   await page.getByRole('button', { name: 'Todos os G-code' }).click()
   await expect.poll(() => baixados.length, { timeout: 20000 }).toBe(n)
+})
+
+test('imagem: vista Foto mostra a original, gira 90° e restaura os tons', async ({ page }) => {
+  await page.goto('index.html#imagem')
+  await page.getByLabel('Escolher imagem na vista Foto').setInputFiles(await desenho(page))
+  await expect(page.locator('.fv-topo')).toContainText('desenho.png')
+  await expect(page.locator('.fv-original')).toBeVisible()
+  await page.getByRole('button', { name: '↻ 90°' }).click()
+  await expect(page.locator('.fv-nota')).toContainText(/giro (90|180|270)°/)
+  await expect(page.getByRole('switch', { name: 'foto original' })).toBeChecked()
+  await page.locator('#grupos select').first().selectOption({ label: 'foto em gravura' })
+  await secao(page, 'Foto')
+  await expect(page.getByRole('button', { name: 'Restaurar tons' })).toBeVisible()
 })

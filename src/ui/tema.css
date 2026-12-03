@@ -319,6 +319,14 @@ dialog::backdrop { background: var(--sombra-cor); }
 .fv-faixa input { inline-size: 6rem; }
 .fv-tela { display: block; inline-size: 100%; block-size: auto; background: #d9d4c7; border: 1px solid var(--regua); cursor: crosshair; touch-action: none; }
 .fv-nota { margin: 0; }
+.fv-topo { display: flex; flex-wrap: wrap; align-items: center; gap: var(--e2); font-size: var(--t-pequeno); }
+.fv-original { block-size: 4.5rem; inline-size: auto; max-inline-size: 9rem; object-fit: contain; border: 1px solid var(--regua); background: #fff; }
+.fv-chave input { appearance: none; inline-size: 2rem; block-size: 1.1rem; margin: 0; border-radius: 1rem; background: var(--regua); position: relative; cursor: pointer; transition: background .15s; }
+.fv-chave input::before { content: ""; position: absolute; inset-block-start: .15rem; inset-inline-start: .15rem; inline-size: .8rem; block-size: .8rem; border-radius: 50%; background: #fff; transition: transform .15s; }
+.fv-chave input:checked { background: var(--rubrica); }
+.fv-chave input:checked::before { transform: translateX(.9rem); }
+.fv-chave input:focus-visible { outline: 2px solid var(--rubrica); outline-offset: 2px; }
+.fv-faixa input[type="number"] { inline-size: 3.5rem; }
 .im-resumo-mesa { font-weight: 600; color: var(--tinta); }
 .im-cores-auto { display: flex; flex-wrap: wrap; gap: .25rem .75rem; align-items: center; margin: .25rem 0; }
 .im-cor-auto { display: inline-flex; align-items: center; gap: .3rem; }

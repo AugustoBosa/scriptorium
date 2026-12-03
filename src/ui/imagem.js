@@ -319,23 +319,28 @@ export function criar() {
   const ctrl = (def, alvo, aoMudar) => controle(def, ligar(alvo, def.chave, ctx), aoMudar);
 
   const gv = () => estado.conv.gravura, rc = () => estado.conv.recorte;
+  // ajustes de tom da foto: o botão "Restaurar tons" e cada imagem nova voltam ao padrão
+  const TONS = ['brilho', 'contraste', 'gama', 'local', 'nitidez', 'saturacao', 'realce', 'suavizar', 'inverter', 'auto', 'papel', 'niveis', 'degrade'];
+  const restaurarTons = () => { for (const k of TONS) gv()[k] = structuredClone(PADRAO_FOTO[k]); };
+  async function abrirArquivo(f) {
+    try {
+      const b = await createImageBitmap(f), k = Math.min(1, LADO_MAX / Math.max(b.width, b.height));
+      const cv = new OffscreenCanvas(Math.round(b.width * k), Math.round(b.height * k)), g = cv.getContext('2d');
+      g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height); g.drawImage(b, 0, 0, cv.width, cv.height); // transparente = papel
+      const blob = await cv.convertToBlob({ type: 'image/jpeg', quality: 0.92 });
+      const url = await new Promise((ok) => { const r = new FileReader(); r.onload = () => ok(r.result); r.readAsDataURL(blob); });
+      estado.img = { nome: f.name, url };
+      restaurarTons();
+      resultado = null;
+      avisar();
+    } catch (e) { $('erro').textContent = `Não foi possível abrir a imagem: ${e.message}`; }
+  }
+  // giro escolhido à mão (botões de 90° ou alça na vista Foto): desliga o giro automático para ele não desfazer
+  const girar = (g) => { const L = estado.conv.layout; L.giro = Math.round((((g % 360) + 540) % 360) - 180); L.autoGiro = false; avisar(); };
   function montarImagem(div, _e, aoMudar) {
     const arquivo = el('input'); arquivo.type = 'file'; arquivo.accept = 'image/*'; arquivo.setAttribute('aria-label', 'Arquivo de imagem');
     const nome = el('p', 'controle-nota'), mini = el('img', 'im-original'); mini.alt = 'Imagem original';
-    arquivo.addEventListener('change', async () => {
-      const f = arquivo.files[0];
-      if (!f) return;
-      try {
-        const b = await createImageBitmap(f), k = Math.min(1, LADO_MAX / Math.max(b.width, b.height));
-        const cv = new OffscreenCanvas(Math.round(b.width * k), Math.round(b.height * k)), g = cv.getContext('2d');
-        g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height); g.drawImage(b, 0, 0, cv.width, cv.height); // transparente = papel
-        const blob = await cv.convertToBlob({ type: 'image/jpeg', quality: 0.92 });
-        const url = await new Promise((ok) => { const r = new FileReader(); r.onload = () => ok(r.result); r.readAsDataURL(blob); });
-        estado.img = { nome: f.name, url };
-        resultado = null;
-        aoMudar();
-      } catch (e) { $('erro').textContent = `Não foi possível abrir a imagem: ${e.message}`; }
-    });
+    arquivo.addEventListener('change', () => { if (arquivo.files[0]) abrirArquivo(arquivo.files[0]); });
     const itens = [ctrl(P.modo, c, aoMudar), ctrl(P.largura, c, aoMudar), ctrl(P.foto, c, aoMudar), controle(P.pxmm, { ler: () => pxmmDe(c()), gravar: (v) => { c().pxmm = v; }, ctx }, aoMudar)];
     const lay = () => estado.conv.layout, mesa = ['giro', 'autoGiro', 'maximizar', 'folhas', 'margem'].map((k) => ctrl(P[k], lay, aoMudar));
     const corte = ['esq', 'dir', 'topo', 'base'].map((k) => ctrl(P[k], rc, aoMudar)), resumo = el('p', 'controle-nota im-resumo-mesa');
@@ -369,7 +374,9 @@ export function criar() {
     const espaco = ctrl(P.espaco, gv, aoMudar);
     const caneta = seletorCaneta('caneta principal', () => gv().caneta, (v) => { gv().caneta = v; }, aoMudar);
     const corAuto = ctrl(P.corAuto, gv, aoMudar), corMin = ctrl(P.corMin, gv, aoMudar), cores = el('div', 'im-cores-auto');
-    div.append(dicas, el('h3', null, 'Tons'), ...tons.map((i) => i.el), auto.el, papelC.el, ...niveisM.map((i) => i.el), degrade.el,
+    const bReset = botao('Restaurar tons', () => { restaurarTons(); aoMudar(); });
+    bReset.title = 'Volta brilho, contraste, gama, detalhe, níveis e o resto dos tons ao padrão (acontece sozinho a cada imagem nova)';
+    div.append(dicas, el('h3', null, 'Tons'), bReset, ...tons.map((i) => i.el), auto.el, papelC.el, ...niveisM.map((i) => i.el), degrade.el,
       el('h3', null, 'Contorno'), ...linhas.map((i) => i.el), el('h3', null, 'Hachura e cor'), espaco.el, caneta.el, corAuto.el, cores, corMin.el);
     let sigCores = '';
     return () => {
@@ -410,7 +417,7 @@ export function criar() {
   }
 
   // Elementos: áreas separadas na vista Foto (pincel, laço, varinha, fundo automático), cada uma com estilo próprio
-  const sel = { ativo: 0, ferramenta: 'pincel', tirar: false, raio: 4, tol: 12, foto: 0.35, plot: true };
+  const sel = { ativo: 0, ferramenta: 'pincel', tirar: false, raio: 4, tol: 12, foto: 0.35, verFoto: true, plot: true, ima: 15 };
   const els = () => (c().elementos ??= []);
   const estiloNovo = () => (c().modo === 'cores' ? { tipo: 'apagar' } : { tipo: 'estilo', caneta: Object.keys(CANETAS)[(els().length + 1) % Object.keys(CANETAS).length], hachura: 'paralela', contorno: true });
   const novoElemento = () => { els().push({ nome: `Elemento ${els().length + 1}`, formas: [], menos: [], estilo: estiloNovo() }); sel.ativo = els().length - 1; return els()[sel.ativo]; };
@@ -553,7 +560,7 @@ export function criar() {
   }
 
   const vistaFoto = criarVistaFoto({
-    estado, sel, aoMudar: () => avisar(), separarFundo, canetas: () => CANETAS,
+    estado, sel, aoMudar: () => avisar(), separarFundo, canetas: () => CANETAS, abrir: abrirArquivo, girar,
     bitmap: () => (estado.img && bitmapDe === estado.img.url ? bitmap : (estado.img && (lendo ??= lerBitmap().then(() => { lendo = null; avisar(); }, () => { lendo = null; })), null)),
     fonte, prop: () => propDe(bitmap), plano: () => (bitmap && estado.img && bitmapDe === estado.img.url ? planoDe(bitmap) : null),
     previa: () => previa, pedirPrevia, chavePrevia, ativo: () => els()[sel.ativo], novo: novoElemento,
