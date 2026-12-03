@@ -114,8 +114,8 @@ test('traço: linha grossa vira um traço só, na linha central, aberto', () => 
 
 test('traço: histerese emenda o trecho que clareou e ignora risco claro solto', () => {
   const cor = (x, y) => {
-    if (y >= 28 && y < 34 && x >= 20 && x < 180) return x > 90 && x < 110 ? [76, 76, 76] : [20, 20, 20]; // forte com meio fraco
-    if (y >= 68 && y < 74 && x >= 20 && x < 180) return [76, 76, 76]; // só fraco
+    if (y >= 28 && y < 34 && x >= 20 && x < 180) return x > 90 && x < 110 ? [90, 90, 90] : [20, 20, 20]; // forte com meio fraco
+    if (y >= 68 && y < 74 && x >= 20 && x < 180) return [90, 90, 90]; // só fraco
     return [255, 255, 255];
   };
   const ts = todos(traco(imagem(200, 100, cor)));

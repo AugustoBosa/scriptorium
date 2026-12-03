@@ -194,7 +194,11 @@ export function criar() {
     const L = estado.conv.layout;
     try { erroPlano = ''; return planejar({ prop: propDe(b), ...L, largura: estado.conv.largura, perfil: estado.perfil, papel: estado.pagina }); } catch (e) { erroPlano = e.message; return null; }
   };
-  const grade = (b, pxmm = pxmmDe(estado.conv)) => { const pl = planoDe(b), l = pl?.largura ?? estado.conv.largura, a = l * propDe(b); return { pl, pxmm, l, w: Math.max(8, Math.round(l * pxmm)), h: Math.max(8, Math.round(a * pxmm)) }; };
+  const grade = (b, px) => { const pl = planoDe(b), l = pl?.largura ?? estado.conv.largura, a = l * propDe(b);
+    // traço sem resolução escolhida: a da própria foto (sw/l), entre 10 e 24 px/mm (menos que 10 picota a linha central), reduzida se passar de 6 Mpx
+    const nativo = estado.conv.modo === 'traco' && estado.conv.pxmm == null && px == null;
+    const pxmm = nativo ? Math.min(Math.max(fonte(b).sw / l, 10), 24, Math.sqrt(6e6 / (l * a))) : (px ?? pxmmDe(estado.conv));
+    return { pl, pxmm, l, w: Math.max(8, Math.round(l * pxmm)), h: Math.max(8, Math.round(a * pxmm)) }; };
   const chaveAtual = () => JSON.stringify([estado.img?.url.length, estado.img?.nome, estado.conv, estado.pagina, estado.perfil, CANETAS]);
   // imagem crua (recortada) no tamanho da conversão
   const crua = (b, w, h) => { const cv = new OffscreenCanvas(w, h), g = cv.getContext('2d'), f = fonte(b); g.drawImage(b, f.sx, f.sy, f.sw, f.sh, 0, 0, w, h); return g.getImageData(0, 0, w, h).data; };

@@ -4,10 +4,11 @@
 import { afinar, caminhos, alisar, simplificar, compr, tirarDegraus } from './raster.js';
 import { mapaElementos, migrarRegioes } from './selecao.js';
 import { lab, dE, hexRgb } from './cor.js';
+import { dist } from '../geo.js';
 
 export const APAGAR = '_apagar'; // "caneta" de região que vira papel (some o que estiver dentro)
 export const PADRAO_TRACO = {
-  forte: 0.28, fraco: 0.31, // cinza (0 = preto, 1 = papel): mais escuro que forte sempre entra; até fraco, se encosta numa forte
+  forte: 0.28, fraco: 0.31, // cinza da tinta (0 = cor cheia, 1 = papel): força A ≥ 1−forte sempre entra; A ≥ 1−fraco se encosta numa forte (linhas finas e distintas: no mínimo 0,45/0,6)
   emenda: 0.5, minimo: 1.5, alisa: 0.5, // mm
   hachura: true, hachCinza: 0.75, hachDens: 0.06, hachArea: 4, hachFolga: 0.3, hachMin: 1.2,
   olhos: true, olhoMin: 1.5, olhoMax: 3, olhoTinta: 0.4, pupila: 0.7, // olho: furo de olhoMin–olhoMax mm² cercado de tinta com olhoTinta mm
@@ -32,18 +33,45 @@ export function gauss(X, w, h, s) {
   return O;
 }
 const disco = (r, losango = false) => { const o = [], R = Math.ceil(r); for (let y = -R; y <= R; y++) for (let x = -R; x <= R; x++) if (losango ? Math.abs(x) + Math.abs(y) <= r : x * x + y * y <= r * r) o.push([x, y]); return o; };
+// pixel liga se o ligado mais perto de M está a ≤ r (disco) ou a ≤ r em city-block (losango); custo O(n), qualquer r.
+// disco: quadrado da distância exata, separável (coluna, depois linha; Felzenszwalb-Huttenlocher); losango: 2 passes exatos
+const INF = 1e12;
+function dt1(f, n, d, v, z) { // d[q] = min_p f[p] + (q−p)², envelope inferior de parábolas
+  let k = 0; v[0] = 0; z[0] = -Infinity; z[1] = Infinity;
+  for (let q = 1; q < n; q++) {
+    let s = (f[q] + q * q - f[v[k]] - v[k] * v[k]) / (2 * q - 2 * v[k]);
+    while (s <= z[k]) { k--; s = (f[q] + q * q - f[v[k]] - v[k] * v[k]) / (2 * q - 2 * v[k]); }
+    v[++k] = q; z[k] = s; z[k + 1] = Infinity;
+  }
+  k = 0;
+  for (let q = 0; q < n; q++) { while (z[k + 1] < q) k++; d[q] = (q - v[k]) ** 2 + f[v[k]]; }
+}
 export function dilatar(M, w, h, r, losango = false) {
   if (r <= 0) return M.slice();
-  const O = new Uint8Array(M.length), d = disco(r, losango);
-  for (let i = 0; i < M.length; i++) {
-    if (!M[i]) continue;
-    const x = i % w, y = (i - x) / w;
-    for (const [dx, dy] of d) { const xx = x + dx, yy = y + dy; if (xx >= 0 && yy >= 0 && xx < w && yy < h) O[yy * w + xx] = 1; }
+  const O = new Uint8Array(M.length), n = M.length;
+  if (losango) {
+    const D = Int32Array.from(M, (v) => (v ? 0 : 1e9));
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y * w + x; if (x) D[i] = Math.min(D[i], D[i - 1] + 1); if (y) D[i] = Math.min(D[i], D[i - w] + 1); }
+    for (let y = h - 1; y >= 0; y--) for (let x = w - 1; x >= 0; x--) { const i = y * w + x; if (x < w - 1) D[i] = Math.min(D[i], D[i + 1] + 1); if (y < h - 1) D[i] = Math.min(D[i], D[i + w] + 1); }
+    for (let i = 0; i < n; i++) O[i] = +(D[i] <= r);
+    return O;
+  }
+  const m = Math.max(w, h) + 1, f = new Float64Array(m), d = new Float64Array(m), v = new Int32Array(m), z = new Float64Array(m + 1);
+  const G = new Float64Array(n); // quadrado da distância por coluna
+  for (let x = 0; x < w; x++) {
+    for (let y = 0; y < h; y++) f[y] = M[y * w + x] ? 0 : INF;
+    dt1(f, h, d, v, z);
+    for (let y = 0; y < h; y++) G[y * w + x] = d[y];
+  }
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) f[x] = G[y * w + x];
+    dt1(f, w, d, v, z);
+    for (let x = 0; x < w; x++) O[y * w + x] = +(d[x] <= r * r);
   }
   return O;
 }
 const nao = (M) => M.map((v) => 1 - v);
-const erodir = (M, w, h, r) => nao(dilatar(nao(M), w, h, r));
+const erodir = (M, w, h, r) => nao(dilatar(nao(M), w, h, r)); // fica o pixel cujo desligado mais perto está a > r; borda fora da imagem não come
 const fechar = (M, w, h, r) => erodir(dilatar(M, w, h, r), w, h, r);
 const abrir = (M, w, h, r) => dilatar(erodir(M, w, h, r), w, h, r);
 
@@ -83,6 +111,65 @@ function distancia(M, w, h) {
   return D.map((d) => d / 3);
 }
 
+// ---- tinta por cor ----
+const compor = (dados, i, out = [0, 0, 0]) => { const a = dados[4 * i + 3] / 255; for (let j = 0; j < 3; j++) out[j] = dados[4 * i + j] * a + 255 * (1 - a); return out; }; // RGB sobre branco
+const amostra = (n, max) => { const m = Math.min(n, max); return Array.from({ length: m }, (_, k) => Math.floor((k * n) / m)); }; // índices espalhados
+const num = (x) => String(x.toFixed(2)).replace('.', ',');
+// cores da tinta: agrupa a DIREÇÃO papel−pixel (cosseno, k-means) dos pixels escuros; a mesma tinta em tons diferentes
+// cai na mesma reta a partir do papel. Cor do grupo = papel − direção·p90(intensidade), a mais comum primeiro
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], norm = (v) => { const m = Math.hypot(v[0], v[1], v[2]) || 1; return v.map((x) => x / m); };
+export function coresDaTinta(dados, n, papelRGB) {
+  const p = [0, 0, 0], cand = [], cosFundir = 0.985; // ≈10°: direções mais juntas que isso são a mesma tinta
+  for (let i = 0; i < n; i++) { compor(dados, i, p); if (Math.min(p[0] / papelRGB[0], p[1] / papelRGB[1], p[2] / papelRGB[2]) < 0.5) cand.push(i); }
+  if (!cand.length) return [[0, 0, 0]];
+  const S = [];
+  for (const k of amostra(cand.length, 20000)) { const rgb = compor(dados, cand[k]), v = [0, 1, 2].map((j) => papelRGB[j] - rgb[j]), m = Math.hypot(...v); if (m > 0) S.push({ d: v.map((x) => x / m), m }); }
+  if (!S.length) return [[0, 0, 0]];
+  const perto = (d, C) => { let b = 0, c = -2; C.forEach((e, k) => { const q = dot(d, e); if (q > c) { c = q; b = k; } }); return { k: b, c }; };
+  let C = [S.reduce((a, s) => (s.m > a.m ? s : a)).d]; // semente: a de maior intensidade
+  while (C.length < 8) { // próximos centros: a direção mais longe das já escolhidas
+    const longe = S.reduce((a, s) => (perto(s.d, C).c < perto(a.d, C).c ? s : a));
+    if (perto(longe.d, C).c > cosFundir) break;
+    C.push(longe.d);
+  }
+  for (let it = 0; it < 10; it++) {
+    const asg = S.map((s) => perto(s.d, C).k);
+    C = C.map((c, k) => { const mem = S.filter((_, i) => asg[i] === k); return mem.length ? norm([0, 1, 2].map((j) => mem.reduce((a, s) => a + s.d[j], 0))) : c; });
+  }
+  const asg = S.map((s) => perto(s.d, C).k);
+  let G = C.map((c, k) => ({ c, mem: S.flatMap((_, i) => (asg[i] === k ? [i] : [])) })).filter((g) => g.mem.length);
+  for (let a = 0; a < G.length; a++) for (let b = G.length - 1; b > a; b--) if (dot(G[a].c, G[b].c) > cosFundir) { // funde centros juntos
+    const [x, y] = [G[a], G[b]];
+    G[a] = { c: norm([0, 1, 2].map((j) => x.c[j] * x.mem.length + y.c[j] * y.mem.length)), mem: x.mem.concat(y.mem) };
+    G.splice(b, 1);
+  }
+  G = G.filter((g) => g.mem.length >= 0.01 * S.length).sort((a, b) => b.mem.length - a.mem.length); // grupos < 1%: somem
+  const K = G.map((g) => g.c), asg2 = S.map((s) => perto(s.d, K).k); // amostras vão para o centro mais perto entre os que ficam
+  return K.map((c, k) => {
+    const ms = S.filter((_, i) => asg2[i] === k).map((s) => s.m).sort((a, b) => a - b);
+    const s90 = ms[Math.min(ms.length - 1, Math.floor(ms.length * 0.9))];
+    return [0, 1, 2].map((j) => Math.min(255, Math.max(0, papelRGB[j] - c[j] * s90)));
+  }).filter((_, k) => asg2.some((q) => q === k)); // centro sem amostra não vira cor
+}
+// desmistura: cada pixel ≈ a·cor + (1−a)·papel; fica com a cor de menor resíduo entre as de a ≥ 0,15. A = força, K = cor (−1: papel)
+function desmisturar(dados, n, papel, cores) {
+  const A = new Float32Array(n), K = new Int8Array(n).fill(-1), p = [0, 0, 0];
+  const d = cores.map((c) => [0, 1, 2].map((j) => papel[j] - c[j])), dd = d.map((v) => v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+  for (let i = 0; i < n; i++) {
+    compor(dados, i, p);
+    const e0 = papel[0] - p[0], e1 = papel[1] - p[1], e2 = papel[2] - p[2];
+    let melhor = Infinity;
+    cores.forEach((c, k) => {
+      if (dd[k] < 1e-9) return;
+      const a = Math.min(1, Math.max(0, (e0 * d[k][0] + e1 * d[k][1] + e2 * d[k][2]) / dd[k]));
+      if (a < 0.15) return;
+      const r = Math.hypot(p[0] - (a * c[0] + (1 - a) * papel[0]), p[1] - (a * c[1] + (1 - a) * papel[1]), p[2] - (a * c[2] + (1 - a) * papel[2]));
+      if (r < melhor) { melhor = r; A[i] = a; K[i] = k; }
+    });
+  }
+  return { A, K };
+}
+
 // ---- traços ----
 function reamostrar(t, passo) {
   const o = [t[0]];
@@ -103,6 +190,62 @@ export function alisarMm(t, sigma) {
   const r = reamostrar(t, 0.25);
   return simplificar(r.length > 4 ? alisar(r, sigma / 0.25) : r, 0.05);
 }
+// ponta s (0 início, 1 fim) e direção unitária para fora dela, medida 0,5 mm para dentro do traço (null se nula)
+function pontaFora(t, s) {
+  const p = s ? t.slice().reverse() : t;
+  let a = 0, k = 1;
+  while (k < p.length - 1 && a + dist(p[k - 1], p[k]) < 0.5) { a += dist(p[k - 1], p[k]); k++; }
+  const L = dist(p[k - 1], p[k]), f = L ? Math.min(1, (0.5 - a) / L) : 1;
+  const v = [p[0][0] - (p[k - 1][0] + (p[k][0] - p[k - 1][0]) * f), p[0][1] - (p[k - 1][1] + (p[k][1] - p[k - 1][1]) * f)], m = Math.hypot(v[0], v[1]);
+  return { q: p[0], d: m ? [v[0] / m, v[1] / m] : null };
+}
+// emenda: liga pontas (mm) a menos de `emenda` que se olham (ângulo < 50° entre a tangente e a reta que as junta);
+// gulosa, do par mais perto; um traço ligado a si mesmo vira laço. Os pontos das pontas ficam (o vão é a reta entre eles)
+export function emendarTracos(tracos, emenda) {
+  const fechado = tracos.map((t) => t.length > 2 && dist(t[0], t.at(-1)) < 1e-6), cos50 = Math.cos((50 * Math.PI) / 180);
+  const P = [];
+  tracos.forEach((t, i) => { if (!fechado[i] && compr(t) > 0) for (const s of [0, 1]) { const e = pontaFora(t, s); if (e.d) P.push({ i, s, ...e }); } });
+  const cel = (x) => Math.floor(x / emenda), chave = (a, b) => a + ',' + b, G = new Map();
+  P.forEach((e, k) => { const c = chave(cel(e.q[0]), cel(e.q[1])); if (!G.has(c)) G.set(c, []); G.get(c).push(k); });
+  const pares = [];
+  P.forEach((a, k) => {
+    for (let u = -1; u <= 1; u++) for (let v = -1; v <= 1; v++) for (const k2 of G.get(chave(cel(a.q[0]) + u, cel(a.q[1]) + v)) ?? []) {
+      const b = P[k2];
+      if (k2 <= k || (b.i === a.i && compr(tracos[a.i]) <= 3 * emenda)) continue;
+      const c = [b.q[0] - a.q[0], b.q[1] - a.q[1]], L = Math.hypot(c[0], c[1]);
+      if (!L || L >= emenda) continue;
+      const ux = c[0] / L, uy = c[1] / L;
+      if (a.d[0] * ux + a.d[1] * uy < cos50 || -(b.d[0] * ux + b.d[1] * uy) < cos50) continue;
+      pares.push([L, k, k2]);
+    }
+  });
+  pares.sort((p, q) => p[0] - q[0]);
+  const usada = new Uint8Array(P.length), liga = tracos.map(() => [null, null]);
+  for (const [, k, k2] of pares) {
+    if (usada[k] || usada[k2]) continue;
+    usada[k] = usada[k2] = 1;
+    const a = P[k], b = P[k2];
+    liga[a.i][a.s] = [b.i, b.s]; liga[b.i][b.s] = [a.i, a.s];
+  }
+  const vis = new Uint8Array(tracos.length), saida = [];
+  const cadeia = (i, e) => { // anda de i (entrando pela ponta e) até ponta livre, ou fecha o laço
+    let pts = [], cur = i, ent = e, fechou = false;
+    for (;;) {
+      vis[cur] = 1;
+      for (const p of ent === 0 ? tracos[cur] : tracos[cur].slice().reverse()) pts.push(p);
+      const l = liga[cur][1 - ent];
+      if (!l) break;
+      if (vis[l[0]]) { fechou = true; break; }
+      [cur, ent] = l;
+    }
+    if (fechou) pts.push(pts[0]);
+    return pts;
+  };
+  for (let i = 0; i < tracos.length; i++) for (const s of [0, 1]) if (!vis[i] && !fechado[i] && !liga[i][s]) saida.push(cadeia(i, s));
+  for (let i = 0; i < tracos.length; i++) if (!vis[i]) saida.push(fechado[i] ? tracos[i] : cadeia(i, 0));
+  return saida;
+}
+
 // carimba traços (mm) numa máscara de w×h a pxmm, com a largura dada (mm)
 export function carimbar(M, w, h, pxmm, t, largura) {
   const d = disco(Math.max(0, (largura * pxmm - 1) / 2));
@@ -168,19 +311,47 @@ export function converterTraco(img, op, canetas, progresso = () => {}) {
   const Cb = gauss(C, w, h, 0.08 * P);
   progresso(0.1);
 
-  let tinta = histerese(Cb, w, h, o.forte, o.fraco);
-  tinta = fechar(tinta, w, h, Math.floor((o.emenda * P) / 2));
-  tirarPequenos(tinta, w, h, Math.round((0.5 * P) ** 2));
-  taparFuros(tinta, w, h, Math.round((0.4 * P) ** 2));
-  progresso(0.25);
+  // papel por canal (90º percentil) e cores da tinta; cada pixel vira força A de uma cor (K), ou de nenhuma (−1)
+  const papelRGB = [0, 1, 2].map((j) => { const v = amostra(n, 20000).map((i) => compor(dados, i)[j]).sort((a, b) => a - b); return Math.max(1, v[Math.floor(v.length * 0.9)]); });
+  const cores = coresDaTinta(dados, n, papelRGB), labCores = cores.map((c) => lab(c));
+  const { A, K } = desmisturar(dados, n, papelRGB, cores);
+  // g = meia folga típica entre linhas vizinhas, t = meia grossura típica da tinta (px): picos da distância ao outro lado
+  const cru = Uint8Array.from(A, (a) => +(a >= 0.5)); // limiar fixo: a medida não muda com os controles
+  const picos = (D, dentro, max) => { const v = []; for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) { const i = y * w + x, d = D[i]; if (!dentro(i) || d > max) continue; if (D[i - 1] > d || D[i + 1] > d || D[i - w] > d || D[i + w] > d || D[i - w - 1] > d || D[i - w + 1] > d || D[i + w - 1] > d || D[i + w + 1] > d) continue; v.push(d); } return v.sort((a, b) => a - b); };
+  const pg = picos(distancia(nao(cru), w, h), (i) => !cru[i], 1.5 * P), pt = picos(distancia(cru, w, h), (i) => cru[i], Infinity);
+  const g = pg.length < 50 ? Infinity : pg[Math.floor(pg.length * 0.25)], t = pt.length ? pt[pt.length >> 1] : 1;
+  // folga menor que a linha = rachadura no traço (fecha como sempre); maior = linhas distintas (não cola as vizinhas)
+  const fina = pg.length >= 50 && pg[pg.length >> 1] > 1.25 * t, gl = fina ? g : Infinity;
+  // linhas finas e distintas: o antisserrilhado clareia a linha inteira, então aceita tinta mais clara
+  const forte = fina ? Math.max(o.forte, 0.45) : o.forte, fraco = fina ? Math.max(o.fraco, 0.6) : o.fraco;
+  progresso(0.2);
 
+  // um passe por cor: força dela, borrada, histerese, fecha entre as linhas vizinhas (até a folga g), limpa
   const mm = ([x, y]) => [(x + 0.5) / P, (y + 0.5) / P];
-  const esq = tirarDegraus(afinar(tinta, w, h), w, h);
-  const tracos = caminhos(esq, w, h).filter((c) => c.length >= o.minimo * P).map((c) => alisarMm(c.map(mm), o.alisa));
-  const tipos = tracos.map(() => 'linha');
-  progresso(0.5);
+  const sigma = Math.min(0.08 * P, 0.3 * gl), rk = Math.min(Math.floor((o.emenda * P) / 2), Math.max(0, Math.ceil(gl) - 1));
   const espMax = Math.max(...chaves.map((k) => canetas[k].espessura));
-  if (o.olhos) for (const t of olhos(tinta, w, h, P, o, espMax)) { tracos.push(t); tipos.push('olho'); }
+  const tinta = new Uint8Array(n), tracos = [], tipos = [], ks = [], esqs = [];
+  cores.forEach((_, k) => {
+    const Ck = Float32Array.from(A, (a, i) => (K[i] === k ? 1 - a : 1));
+    const M = fechar(histerese(gauss(Ck, w, h, sigma), w, h, forte, fraco), w, h, rk);
+    tirarPequenos(M, w, h, Math.round((0.5 * P) ** 2));
+    taparFuros(M, w, h, Math.min(Math.round((0.4 * P) ** 2), Math.floor(gl * gl)));
+    for (let i = 0; i < n; i++) tinta[i] |= M[i];
+    const esq = tirarDegraus(afinar(M, w, h), w, h);
+    esqs.push(esq);
+    const linhas = caminhos(esq, w, h).map((c) => alisarMm(c.map(mm), o.alisa));
+    for (const t of emendarTracos(linhas, o.emenda).filter((t) => compr(t) >= o.minimo)) { tracos.push(t); tipos.push('linha'); ks.push(k); }
+  });
+  progresso(0.5);
+  // passo entre linhas (mm) = 2g + grossura típica (2 × mediana da distância no esqueleto); se a caneta mais grossa encosta, avisa
+  const Dt = distancia(tinta, w, h), larg = [], avisos = [];
+  for (const esq of esqs) for (let i = 0; i < n; i++) if (esq[i]) larg.push(Dt[i]);
+  if (larg.length) {
+    larg.sort((a, b) => a - b);
+    const passo = (2 * g + 2 * larg[Math.floor(larg.length / 2)]) / P;
+    if (passo < 1.2 * espMax) avisos.push(`linhas do desenho a ${num(passo)} mm, caneta de ${num(espMax)} mm: para não encostarem, use largura ≥ ${Math.ceil(((w / P) * 1.2 * espMax) / passo)} mm`);
+  }
+  if (o.olhos) for (const t of olhos(tinta, w, h, P, o, espMax)) { tracos.push(t); tipos.push('olho'); ks.push(null); }
   progresso(0.6);
 
   if (o.hachura) { // riscos claros do original, só nas áreas sombreadas; do mais longo ao mais curto, sem encostar no resto
@@ -196,22 +367,26 @@ export function converterTraco(img, op, canetas, progresso = () => {}) {
     for (const t of riscos) {
       const cheio = t.filter(([x, y]) => ocupado[Math.min(h - 1, Math.floor(y * P)) * w + Math.min(w - 1, Math.floor(x * P))]).length / t.length; // nos vértices
       if (cheio > 0.15) continue;
-      tracos.push(t); tipos.push('hachura'); carimbar(ocupado, w, h, P, t, larg);
+      tracos.push(t); tipos.push('hachura'); ks.push(null); carimbar(ocupado, w, h, P, t, larg);
     }
   }
   progresso(0.9);
 
   // cor: região pintada manda; fora dela, a caneta do tipo (hachura, olhos) ou a mais parecida com a tinta sob o traço
   const labs = chaves.map((k) => lab(hexRgb(canetas[k].cor)));
-  const corDaTinta = (t) => {
+  // linha: a caneta mais parecida com a cor do grupo de tinta (ΔE); olho e hachura: a cor da tinta sob o traço
+  const corDaTinta = (t, ci) => {
     if (o.caneta !== 'auto' && canetas[o.caneta]) return o.caneta;
-    let r = 0, g = 0, b = 0, k = 0;
-    for (const [x, y] of reamostrar(t, 0.25)) { const i = Math.min(h - 1, Math.floor(y * P)) * w + Math.min(w - 1, Math.floor(x * P)); r += dados[4 * i]; g += dados[4 * i + 1]; b += dados[4 * i + 2]; k++; }
-    const l = lab([r / k, g / k, b / k]);
+    let l = ci != null ? labCores[ci] : null;
+    if (!l) {
+      let r = 0, g = 0, b = 0, k = 0;
+      for (const [x, y] of reamostrar(t, 0.25)) { const i = Math.min(h - 1, Math.floor(y * P)) * w + Math.min(w - 1, Math.floor(x * P)); r += dados[4 * i]; g += dados[4 * i + 1]; b += dados[4 * i + 2]; k++; }
+      l = lab([r / k, g / k, b / k]);
+    }
     let m = 0; labs.forEach((c, j) => { if (dE(l, c) < dE(l, labs[m])) m = j; });
     return chaves[m];
   };
-  const corPara = (t, tipo) => { const k = { olho: o.canetaOlhos, hachura: o.canetaHachura }[tipo]; return k && canetas[k] ? k : corDaTinta(t); };
+  const corPara = (t, tipo, ci) => { const k = { olho: o.canetaOlhos, hachura: o.canetaHachura }[tipo]; return k && canetas[k] ? k : corDaTinta(t, ci); };
   // elemento: apagar some com o traço; com caneta, o traço vai nela; o resto segue a regra acima
   const els = op.elementos ?? migrarRegioes(op.regioes, APAGAR), mapa = mapaElementos(els, img);
   const canetaEl = els.map((e) => (e.estilo?.tipo === 'apagar' || e.caneta === APAGAR ? APAGAR : canetas[e.estilo?.caneta] ? e.estilo.caneta : null));
@@ -219,13 +394,13 @@ export function converterTraco(img, op, canetas, progresso = () => {}) {
   const qual = ([x, y]) => { const k = mapa[Math.min(h - 1, Math.max(0, Math.floor(y * P))) * w + Math.min(w - 1, Math.max(0, Math.floor(x * P)))]; return k >= 0 && canetaEl[k] ? k : -1; };
   const por = (k, t) => { if (k !== APAGAR) (porCaneta[k] ??= []).push(t); };
   tracos.forEach((t, it) => {
-    if (!regioes.length) { por(corPara(t, tipos[it]), t); return; }
+    if (!regioes.length) { por(corPara(t, tipos[it], ks[it]), t); return; }
     const pts = reamostrar(t, 0.25), rs = pts.map(qual); // corta o traço na borda da região (repete o ponto da borda)
     let ini = 0;
     for (let k = 1; k <= pts.length; k++) {
       if (k < pts.length && rs[k] === rs[ini]) continue;
       const pedaco = simplificar(pts.slice(Math.max(0, ini - 1), k), 0.05);
-      if (pedaco.length >= 2 && compr(pedaco) > 0) por(rs[ini] >= 0 ? canetaEl[rs[ini]] : corPara(pedaco, tipos[it]), pedaco);
+      if (pedaco.length >= 2 && compr(pedaco) > 0) por(rs[ini] >= 0 ? canetaEl[rs[ini]] : corPara(pedaco, tipos[it], ks[it]), pedaco);
       ini = k;
     }
   });
@@ -233,5 +408,5 @@ export function converterTraco(img, op, canetas, progresso = () => {}) {
   const claro = (k) => lab(hexRgb(canetas[k].cor))[0];
   const camadas = Object.keys(porCaneta).sort((a, b) => claro(b) - claro(a)) // claras primeiro
     .map((k) => ({ id: k, caneta: k, personagem: null, ordem: 'otimizada', tracos: porCaneta[k] }));
-  return { camadas, grupos: [], avisos: [], largura: w / P, altura: h / P };
+  return { camadas, grupos: [], avisos, largura: w / P, altura: h / P };
 }
