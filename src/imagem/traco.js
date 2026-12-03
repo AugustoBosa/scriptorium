@@ -1,6 +1,7 @@
 // Modo traço da oficina Imagem: desenho a tinta (linha sobre papel) → traços na linha central da tinta,
-// com os riscos claros do original como hachura e os olhos refeitos. Cor de cada traço: a caneta mais parecida
-// com a tinta, ou a da região pintada pela pessoa. Puro (sem DOM). Coordenadas em mm, y para baixo.
+// uma passada por cor da tinta (linhas vizinhas de cores diferentes não se fundem), com os riscos claros do original
+// como hachura e os olhos refeitos. Cor de cada traço: a caneta mais parecida com a cor da tinta dele, ou a da região
+// pintada pela pessoa. Puro (sem DOM). Coordenadas em mm, y para baixo.
 import { afinar, caminhos, alisar, simplificar, compr, tirarDegraus } from './raster.js';
 import { mapaElementos, migrarRegioes } from './selecao.js';
 import { lab, dE, hexRgb } from './cor.js';
