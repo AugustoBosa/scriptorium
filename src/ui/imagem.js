@@ -337,23 +337,29 @@ export function criar() {
   }
   // giro escolhido à mão (botões de 90° ou alça na vista Foto): desliga o giro automático para ele não desfazer
   const girar = (g) => { const L = estado.conv.layout; L.giro = Math.round((((g % 360) + 540) % 360) - 180); L.autoGiro = false; avisar(); };
-  function montarImagem(div, _e, aoMudar) {
+  // entrada: arquivo e a original, fixos no topo da barra lateral (fora do acordeão, sempre à vista)
+  function montarEntrada(div) {
     const arquivo = el('input'); arquivo.type = 'file'; arquivo.accept = 'image/*'; arquivo.setAttribute('aria-label', 'Arquivo de imagem');
     const nome = el('p', 'controle-nota'), mini = el('img', 'im-original'); mini.alt = 'Imagem original';
     arquivo.addEventListener('change', () => { if (arquivo.files[0]) abrirArquivo(arquivo.files[0]); });
+    div.append(arquivo, nome, mini);
+    return () => {
+      nome.textContent = estado.img ? estado.img.nome : 'Nenhuma imagem. Escolha um desenho, emblema ou foto (PNG, JPG…).';
+      mini.hidden = !estado.img;
+      if (estado.img && mini.src !== estado.img.url) mini.src = estado.img.url;
+    };
+  }
+  function montarImagem(div, _e, aoMudar) {
     const itens = [ctrl(P.modo, c, aoMudar), ctrl(P.largura, c, aoMudar), ctrl(P.foto, c, aoMudar), controle(P.pxmm, { ler: () => pxmmDe(c()), gravar: (v) => { c().pxmm = v; }, ctx }, aoMudar)];
     const lay = () => estado.conv.layout, mesa = ['giro', 'autoGiro', 'maximizar', 'folhas', 'margem'].map((k) => ctrl(P[k], lay, aoMudar));
     const corte = ['esq', 'dir', 'topo', 'base'].map((k) => ctrl(P[k], rc, aoMudar)), resumo = el('p', 'controle-nota im-resumo-mesa');
-    div.append(arquivo, nome, mini, itens[0].el, el('h3', null, 'Na mesa'), resumo, mesa[0].el, mesa[1].el, mesa[2].el, mesa[3].el, itens[1].el, mesa[4].el, itens[2].el, itens[3].el, el('h3', null, 'Recorte'), ...corte.map((i) => i.el));
+    div.append(itens[0].el, el('h3', null, 'Na mesa'), resumo, mesa[0].el, mesa[1].el, mesa[2].el, mesa[3].el, itens[1].el, mesa[4].el, itens[2].el, itens[3].el, el('h3', null, 'Recorte'), ...corte.map((i) => i.el));
     return () => {
       itens.forEach((i) => i.atualizar()); mesa.forEach((i) => i.atualizar()); corte.forEach((i) => i.atualizar());
       itens[1].el.hidden = lay().maximizar; // com maximizar, o tamanho sai das folhas
       const pl = bitmap && estado.img && bitmapDe === estado.img.url ? planoDe(bitmap) : null;
       resumo.textContent = !estado.img ? '' : erroPlano || (pl ? `${pl.nx * pl.ny > 1 ? `${pl.nx}×${pl.ny} folhas` : '1 folha'} · desenho ${pl.caixa.l.toFixed(0)}×${pl.caixa.a.toFixed(0)} mm · giro ${Math.round(pl.giro)}° · área útil ${pl.cel.l.toFixed(0)}×${pl.cel.a.toFixed(0)} mm por folha (${estado.perfil?.nome ?? ''})` : '');
       itens[2].el.hidden = c().modo !== 'cores'; // "é uma foto" só vale para cores
-      nome.textContent = estado.img ? estado.img.nome : 'Nenhuma imagem. Escolha um desenho, emblema ou foto (PNG, JPG…).';
-      mini.hidden = !estado.img;
-      if (estado.img && mini.src !== estado.img.url) mini.src = estado.img.url;
     };
   }
 
@@ -417,7 +423,7 @@ export function criar() {
   }
 
   // Elementos: áreas separadas na vista Foto (pincel, laço, varinha, fundo automático), cada uma com estilo próprio
-  const sel = { ativo: 0, ferramenta: 'pincel', tirar: false, raio: 4, tol: 12, foto: 0.35, verFoto: true, plot: true, ima: 15 };
+  const sel = { ativo: 0, ferramenta: 'pincel', tirar: false, raio: 4, tol: 12, foto: 0.35, verFoto: true, plot: true, imaLigado: true, ima: 15 };
   const els = () => (c().elementos ??= []);
   const estiloNovo = () => (c().modo === 'cores' ? { tipo: 'apagar' } : { tipo: 'estilo', caneta: Object.keys(CANETAS)[(els().length + 1) % Object.keys(CANETAS).length], hachura: 'paralela', contorno: true });
   const novoElemento = () => { els().push({ nome: `Elemento ${els().length + 1}`, formas: [], menos: [], estilo: estiloNovo() }); sel.ativo = els().length - 1; return els()[sel.ativo]; };
@@ -560,7 +566,7 @@ export function criar() {
   }
 
   const vistaFoto = criarVistaFoto({
-    estado, sel, aoMudar: () => avisar(), separarFundo, canetas: () => CANETAS, abrir: abrirArquivo, girar,
+    estado, sel, aoMudar: () => avisar(), separarFundo, canetas: () => CANETAS, girar,
     bitmap: () => (estado.img && bitmapDe === estado.img.url ? bitmap : (estado.img && (lendo ??= lerBitmap().then(() => { lendo = null; avisar(); }, () => { lendo = null; })), null)),
     fonte, prop: () => propDe(bitmap), plano: () => (bitmap && estado.img && bitmapDe === estado.img.url ? planoDe(bitmap) : null),
     previa: () => previa, pedirPrevia, chavePrevia, ativo: () => els()[sel.ativo], novo: novoElemento,
@@ -569,6 +575,7 @@ export function criar() {
   return {
     estado,
     grupos: [
+      { titulo: 'Arquivo', fixo: true, montar: montarEntrada },
       { titulo: 'Imagem', aberto: true, montar: montarImagem },
       { titulo: 'Canetas', montar: montarCanetas },
       { titulo: 'Foto', montar: montarFoto },

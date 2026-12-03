@@ -1,7 +1,7 @@
 // Vista "Foto" da oficina Imagem, na área principal: as folhas com a área útil da mesa (janela da máquina), a foto
 // girada por baixo, os elementos separados por cima e a plotagem ao vivo (prévia rápida do
-// motor). Ferramentas: pincel, laço e varinha (somar ou tirar do elemento ativo) e separar o fundo sozinho. No topo, a imagem
-// de entrada e a original; na barra, giro de 90° e ímã do giro livre (alça na imagem), transparência e liga/desliga das camadas.
+// motor). Ferramentas: pincel, laço e varinha (somar ou tirar do elemento ativo) e separar o fundo sozinho. Na barra, giro de
+// 90°, ímã do giro livre (liga/desliga e graus; alça na imagem, só com o mouse em cima), transparência e liga/desliga das camadas.
 import { inverso, transformador } from '../imagem/layout.js';
 import { mapaElementos, recortarElementos } from '../imagem/selecao.js';
 import { el, botao } from './util.js';
@@ -10,7 +10,7 @@ const FERRAMENTAS = [['pincel', 'Pincel'], ['laco', 'Laço'], ['varinha', 'Varin
 const corDe = (e, canetas) => (e.estilo?.tipo === 'apagar' ? '#9a9a9a' : canetas[e.estilo?.caneta]?.cor ?? '#c8102e');
 
 // api: { estado, bitmap(), fonte(b), plano(), prop(), previa(), pedirPrevia(), sel, ativo(), novo(), separarFundo(), canetas(), aoMudar,
-//        abrir(arquivo), girar(graus) }
+//        girar(graus) }
 export function criarVistaFoto(api) {
   const raiz = el('div', 'fv'), barra = el('div', 'fv-barra'), tela = el('canvas', 'fv-tela'), nota = el('p', 'fv-nota controle-nota');
   tela.setAttribute('aria-label', 'Vista da foto: folhas, área útil da mesa e plotagem');
@@ -33,19 +33,13 @@ export function criarVistaFoto(api) {
   // giro: 90° para cada lado e o ímã do giro livre (alça na própria imagem, arrastada na mesa)
   const giroDe = () => api.plano()?.giro ?? 0;
   const g90 = (d) => botao(d < 0 ? '↺ 90°' : '↻ 90°', () => api.girar(giroDe() + d));
-  const ima = el('label', 'fv-faixa', 'ímã '), iIma = el('input'); iIma.type = 'number'; iIma.min = 0; iIma.max = 90; iIma.step = 1; iIma.value = sel.ima;
-  iIma.setAttribute('aria-label', 'Ímã do giro em graus (0 = livre)'); iIma.title = 'O giro pela alça para a cada tantos graus (0 = livre)';
-  iIma.addEventListener('input', () => { sel.ima = Math.max(0, Math.min(90, Number(iIma.value) || 0)); });
+  const ima = el('label', 'fv-faixa', 'a cada '), iIma = el('input'); iIma.type = 'number'; iIma.min = 0; iIma.max = 90; iIma.step = 1; iIma.value = sel.ima;
+  iIma.setAttribute('aria-label', 'Ímã do giro em graus'); iIma.title = 'Com o ímã ligado, o giro pela alça para a cada tantos graus';
+  iIma.addEventListener('input', () => { sel.ima = Math.max(1, Math.min(90, Number(iIma.value) || 1)); });
   ima.append(iIma, '°');
   barra.append(...bts, el('span', 'fv-sep'), bSomar, bTirar, el('span', 'fv-sep'), tam, tol, el('span', 'fv-sep'), fundo, el('span', 'fv-sep'),
-    el('span', null, 'giro'), g90(-90), g90(90), ima, el('span', 'fv-sep'), transp, chave('foto original', 'verFoto'), chave('plotagem', 'plot'));
-  // a imagem de entrada e a original ficam sempre à vista
-  const topo = el('div', 'fv-topo'), arq = el('input'), nomeArq = el('span', 'controle-nota'), mini = el('img', 'fv-original');
-  arq.type = 'file'; arq.accept = 'image/*'; arq.setAttribute('aria-label', 'Escolher imagem na vista Foto'); mini.alt = 'Imagem original';
-  arq.addEventListener('change', () => { if (arq.files[0]) api.abrir(arq.files[0]); arq.value = ''; });
-  arq.hidden = true;
-  topo.append(arq, botao('Escolher imagem…', () => arq.click()), nomeArq, mini);
-  raiz.append(topo, barra, tela, nota);
+    el('span', null, 'giro'), g90(-90), g90(90), chave('ímã', 'imaLigado'), ima, el('span', 'fv-sep'), transp, chave('foto original', 'verFoto'), chave('plotagem', 'plot'));
+  raiz.append(barra, tela, nota);
   function atualizarBarra() {
     bts.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.f === sel.ferramenta)));
     bSomar.setAttribute('aria-pressed', String(!sel.tirar)); bTirar.setAttribute('aria-pressed', String(sel.tirar));
@@ -54,7 +48,7 @@ export function criarVistaFoto(api) {
   atualizarBarra();
 
   // geometria da tela: total das folhas (mm) → px
-  let geo = null, laco = null, pintando = false, ultimo = null, girando = null;
+  let geo = null, laco = null, pintando = false, ultimo = null, girando = null, sobre = false; // sobre: mouse em cima da imagem (mostra a alça)
   const PAD = 14;
   function medir(p) {
     const cw = Math.max(320, raiz.clientWidth || 800), s = (cw - 2 * PAD) / p.total.l, ch = Math.round(p.total.a * s + 2 * PAD);
@@ -85,9 +79,6 @@ export function criarVistaFoto(api) {
   }
 
   function desenhar() {
-    const img = api.estado.img;
-    nomeArq.textContent = img ? img.nome : 'Nenhuma imagem: escolha um desenho, emblema ou foto.';
-    mini.hidden = !img; if (img && mini.src !== img.url) mini.src = img.url;
     const p = api.plano(), b = api.bitmap();
     if (!p || !b) { g.clearRect(0, 0, tela.width, tela.height); nota.textContent = 'Escolha uma imagem no painel Imagem.'; return; }
     const f = api.fonte(b), prop = api.prop(), { s, ox, oy } = (geo = medir(p)), L = p.largura, A = L * prop, cel = p.cel, m = p.margem;
@@ -129,16 +120,18 @@ export function criarVistaFoto(api) {
     if (girando) {
       g.strokeStyle = 'rgba(200,16,46,.5)'; g.lineWidth = 1 / s; g.setLineDash([4 / s, 3 / s]);
       g.beginPath(); g.arc(al.cx, al.cy, al.r, 0, 2 * Math.PI); g.stroke(); g.setLineDash([]);
-      const passo = sel.ima >= 5 ? sel.ima : 0;
+      const passo = sel.imaLigado && sel.ima >= 5 ? sel.ima : 0;
       if (passo) for (let a = 0; a < 360; a += passo) {
         const t = (a * Math.PI) / 180, k = a % 90 ? 6 : 12;
         g.beginPath(); g.moveTo(al.cx + Math.sin(t) * al.r, al.cy - Math.cos(t) * al.r); g.lineTo(al.cx + Math.sin(t) * (al.r - k / s), al.cy - Math.cos(t) * (al.r - k / s)); g.stroke();
       }
       g.fillStyle = '#c8102e'; g.font = `${13 / s}px sans-serif`; g.fillText(`${Math.round(((p.giro + 180) % 360) - 180)}°`, al.x + 12 / s, al.y - 10 / s);
     }
-    g.strokeStyle = '#c8102e'; g.lineWidth = 1.5 / s; g.beginPath(); g.moveTo(al.cx, al.cy); g.lineTo(al.x, al.y); g.stroke();
-    g.fillStyle = '#fff'; g.beginPath(); g.arc(al.x, al.y, 7 / s, 0, 2 * Math.PI); g.fill(); g.stroke();
-    g.fillStyle = '#c8102e'; g.beginPath(); g.arc(al.cx, al.cy, 2.5 / s, 0, 2 * Math.PI); g.fill();
+    if (sobre || girando) {
+      g.strokeStyle = '#c8102e'; g.lineWidth = 1.5 / s; g.beginPath(); g.moveTo(al.cx, al.cy); g.lineTo(al.x, al.y); g.stroke();
+      g.fillStyle = '#fff'; g.beginPath(); g.arc(al.x, al.y, 7 / s, 0, 2 * Math.PI); g.fill(); g.stroke();
+      g.fillStyle = '#c8102e'; g.beginPath(); g.arc(al.cx, al.cy, 2.5 / s, 0, 2 * Math.PI); g.fill();
+    }
     if (laco?.length > 1) { g.strokeStyle = '#1f6feb'; g.lineWidth = 1.5 / s; g.beginPath(); laco.forEach(([X, Y], q) => (q ? g.lineTo(X, Y) : g.moveTo(X, Y))); g.stroke(); }
     const pc = pv?.resultado && pv.chave !== api.chavePrevia() ? ' · atualizando…' : '';
     nota.textContent = `${p.nx * p.ny > 1 ? `${p.nx}×${p.ny} folhas` : '1 folha'} · área útil ${cel.l.toFixed(0)}×${cel.a.toFixed(0)} mm por folha (margem ${m} mm) · desenho ${p.caixa.l.toFixed(0)}×${p.caixa.a.toFixed(0)} mm · giro ${Math.round(p.giro)}°${pc}`;
@@ -190,11 +183,16 @@ export function criarVistaFoto(api) {
       const p = api.plano(), al = p && alca(p, p.largura * api.prop(), geo.s);
       if (!al) return;
       let gr = girando.g0 + angulo(al, mm(ev)) - girando.a0;
-      if (sel.ima > 0) gr = Math.round(gr / sel.ima) * sel.ima;
+      if (sel.imaLigado && sel.ima > 0) gr = Math.round(gr / sel.ima) * sel.ima;
       if (Math.abs((((gr - p.giro) % 360) + 540) % 360 - 180) > 0.5) api.girar(gr);
       return;
     }
-    if (!laco && !pintando) { tela.style.cursor = naAlca(ev) ? 'grab' : ''; return; }
+    if (!laco && !pintando) {
+      const al = naAlca(ev), q = naFoto(ev), dentro = !!al || (!!q && !q.fora);
+      tela.style.cursor = al ? 'grab' : '';
+      if (dentro !== sobre) { sobre = dentro; desenhar(); }
+      return;
+    }
     const q = naFoto(ev);
     if (!q) return;
     if (laco) { laco.push([q.X, q.Y]); sel.lacoFoto.push([q.u, q.v]); desenhar(); } else pincel(q);
@@ -207,6 +205,7 @@ export function criarVistaFoto(api) {
     } else if (pintando) { pintando = false; api.aoMudar(); }
   };
   tela.addEventListener('pointerup', soltar); tela.addEventListener('pointercancel', soltar);
+  tela.addEventListener('pointerleave', () => { if (sobre && !girando) { sobre = false; desenhar(); } });
 
   return {
     render(container) {

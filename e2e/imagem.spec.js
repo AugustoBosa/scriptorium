@@ -157,13 +157,18 @@ test('imagem: vista Foto mostra a área útil e a plotagem ao vivo; 4 folhas vir
 
 test('imagem: vista Foto mostra a original, gira 90° e restaura os tons', async ({ page }) => {
   await page.goto('index.html#imagem')
-  await page.getByLabel('Escolher imagem na vista Foto').setInputFiles(await desenho(page))
-  await expect(page.locator('.fv-topo')).toContainText('desenho.png')
-  await expect(page.locator('.fv-original')).toBeVisible()
+  await page.getByLabel('Arquivo de imagem').setInputFiles(await desenho(page))
+  await expect(page.locator('.grupo-fixo')).toContainText('desenho.png')
+  await expect(page.locator('.grupo-fixo .im-original')).toBeVisible()
   await page.getByRole('button', { name: '↻ 90°' }).click()
   await expect(page.locator('.fv-nota')).toContainText(/giro (90|180|270)°/)
   await expect(page.getByRole('switch', { name: 'foto original' })).toBeChecked()
   await page.locator('#grupos select').first().selectOption({ label: 'foto em gravura' })
   await secao(page, 'Foto')
   await expect(page.getByRole('button', { name: 'Restaurar tons' })).toBeVisible()
+  await expect(page.locator('.grupo-fixo .im-original')).toBeVisible() // a original segue à vista com outra seção aberta
+  await page.getByRole('button', { name: 'Aumentar zoom' }).click()
+  await expect(page.locator('#zoom-valor')).toHaveText('150 %')
+  await expect(page.locator('#previas')).toHaveClass(/com-zoom/)
+  await page.locator('#zoom-valor').click()
 })

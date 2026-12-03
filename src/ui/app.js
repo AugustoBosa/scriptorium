@@ -152,6 +152,7 @@ function renderizar() {
   document.querySelector('.paginas').hidden = foto || (ui.vista === 'mesa' && mesaLigada(e)); // sem imposição, a mesa mostra a página atual
   $('vista-foto').hidden = !inst.vista;
   for (const v of ['pagina', 'mesa', 'foto']) $('vista-' + v).setAttribute('aria-pressed', String(v === (foto ? 'foto' : ui.vista === 'mesa' ? 'mesa' : 'pagina')));
+  aplicarZoom();
   if (foto) inst.vista($('previa'), e); else if (mesa) desenharMesa($('previa'), e); else desenhar($('previa'), e.doc, opc);
   if (!mesa && typeof e.texto === 'string') ligarArrasto($('previa'), e.doc.paginas[e.paginaAtual]?.notas, (k, pos) => { e.texto = posicionarNota(e.texto, k, pos); aoMudar(); });
   if (!mesa && e.doc.paginas.every((p) => p.camadas.every((c) => !c.tracos.length))) $('previa').insertAdjacentHTML('beforeend', `<p class="vazio">${VAZIO[e.oficina] ?? 'Nada para desenhar ainda.'}</p>`);
@@ -159,8 +160,10 @@ function renderizar() {
   $('rotulo-a').textContent = escrita ? `Variação: ${e.variacao || 'mão base'}` : '';
   $('previa-b-bloco').hidden = !docB || mesa;
   $('previas').classList.toggle('comparando', !!docB);
+  { const mw = parseFloat($('previa').style.maxWidth); if (mw) $('previa').style.maxWidth = `${mw * zoom()}px`; } // a largura máxima da página cresce com o zoom
   if (docB && !mesa) {
     desenhar($('previa-b'), docB, opc);
+    const mw = parseFloat($('previa-b').style.maxWidth); if (mw) $('previa-b').style.maxWidth = `${mw * zoom()}px`;
     $('rotulo-b').textContent = `Variação: ${e.variacaoB || 'mão base'}`;
   }
 
@@ -192,6 +195,10 @@ function aoMudar() {
 function montarVista(inst) {
   const v = { detalhes: [], atualizar: [], barra: document.createElement('div') };
   inst.grupos.flatMap((g) => (g.titulo === 'Máquina' ? [{ titulo: 'Mesa e folha', nivel: 'basico', montar: montarMesa }, g] : [g])).forEach((g) => {
+    if (g.fixo) { // fora do acordeão: sempre à vista no topo da barra lateral
+      const d = document.createElement('div'); d.className = 'grupo-fixo'; d.setAttribute('aria-label', g.titulo); d.setAttribute('role', 'group');
+      $('grupos').append(d); v.detalhes.push(d); v.atualizar.push(g.montar(d, inst.estado, aoMudar)); return;
+    }
     const d = document.createElement('details'), s = document.createElement('summary'), corpo = document.createElement('div');
     s.textContent = g.titulo;
     d.append(s, corpo);
@@ -244,7 +251,7 @@ async function rotear() {
     v.barra.hidden = i !== inst;
     v.detalhes.forEach((d) => { d.hidden = i !== inst || (!!d.dataset.so && d.dataset.so !== id); });
   }
-  const visiveis = vistas.get(inst).detalhes.filter((d) => !d.hidden);
+  const visiveis = vistas.get(inst).detalhes.filter((d) => !d.hidden && d.tagName === 'DETAILS');
   if (!visiveis.some((d) => d.open)) (visiveis.findLast((d) => 'aberto' in d.dataset) ?? visiveis[0]).open = true;
   atual = inst;
   marcar();
@@ -280,6 +287,27 @@ $('salvar-material').addEventListener('click', async () => {
   } catch (err) { $('erro').textContent = `Não foi possível salvar no navegador: ${err.message}`; }
 });
 
+// ---- zoom da prévia (página, mesa e foto): botões e Ctrl + roda, no ponto do mouse ----
+const ZOOMS = [1, 1.5, 2, 3, 4, 6, 8];
+const zoom = () => (ZOOMS.includes(ui.zoom) ? ui.zoom : 1);
+function aplicarZoom() {
+  const z = zoom();
+  $('previas').style.setProperty('--zoom', z); $('previas').classList.toggle('com-zoom', z > 1);
+  $('zoom-valor').textContent = `${Math.round(z * 100)} %`;
+  $('zoom-menos').disabled = z <= ZOOMS[0]; $('zoom-mais').disabled = z >= ZOOMS.at(-1);
+}
+function mudarZoom(passo, ponto) {
+  const box = $('previas'), z0 = zoom(), z = passo === 0 ? 1 : ZOOMS[Math.min(ZOOMS.length - 1, Math.max(0, ZOOMS.indexOf(z0) + passo))];
+  if (z === z0) return;
+  const r = box.getBoundingClientRect(), px = ponto ? ponto.x - r.left : box.clientWidth / 2, py = ponto ? ponto.y - r.top : box.clientHeight / 2;
+  const ux = (box.scrollLeft + px) / z0, uy = (box.scrollTop + py) / z0; // ponto sob o mouse, em unidades de zoom 1
+  ui.zoom = z; salvarUi(); renderizar();
+  box.scrollLeft = ux * z - px; box.scrollTop = uy * z - py;
+}
+$('zoom-menos').addEventListener('click', () => mudarZoom(-1));
+$('zoom-mais').addEventListener('click', () => mudarZoom(1));
+$('zoom-valor').addEventListener('click', () => mudarZoom(0));
+$('previas').addEventListener('wheel', (ev) => { if (!ev.ctrlKey) return; ev.preventDefault(); mudarZoom(ev.deltaY < 0 ? 1 : -1, { x: ev.clientX, y: ev.clientY }); }, { passive: false });
 for (const v of ['pagina', 'mesa', 'foto']) $('vista-' + v).addEventListener('click', () => { ui.vista = v; salvarUi(); aoMudar(); });
 
 // ---- nível e tema ----

@@ -1,6 +1,6 @@
 /* vista Mesa: cores da cena só pelos tokens --mesa-* de tema.css (fixos nos dois temas, como a folha) */
 .mesa { display: grid; gap: var(--e3); padding: var(--e3); }
-.folha .mesa svg.m-cena { display: block; width: 100%; height: auto; max-height: 72vh; margin-inline: auto; background: var(--mesa-cena); border-radius: var(--raio); }
+.folha .mesa svg.m-cena { display: block; width: 100%; height: auto; max-height: calc(72vh * var(--zoom, 1)); margin-inline: auto; background: var(--mesa-cena); border-radius: var(--raio); }
 .mesa-barra { display: flex; flex-wrap: wrap; gap: var(--e2); align-items: center; }
 .mesa-instrucao { margin: 0; color: var(--tinta); font-size: var(--t-ui); line-height: var(--linha); }
 .mesa-aviso { margin: 0; color: var(--aviso); font-size: var(--t-pequeno); }

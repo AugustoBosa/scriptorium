@@ -194,6 +194,16 @@ footer#exportar { grid-area: exportar; position: sticky; bottom: 0; background: 
 .paginas { margin-left: auto; }
 #previas { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--e4); }
 #previas.comparando { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+/* zoom: as prévias crescem e a caixa rola nos dois sentidos (Ctrl + roda dá zoom no ponto do mouse) */
+#previas.com-zoom { overflow: auto; max-block-size: calc(100vh - 220px); overscroll-behavior: contain; }
+#previas.com-zoom > figure { inline-size: calc(var(--zoom) * 100%); }
+.zoom { display: inline-flex; gap: var(--e1); align-items: center; }
+.zoom #zoom-valor { min-inline-size: 4.2em; font-variant-numeric: tabular-nums; }
+#previas.com-zoom .fv-barra { position: sticky; top: 0; left: 0; z-index: 1; inline-size: calc(100% / var(--zoom)); background: var(--pergaminho); padding-block: var(--e1); }
+#previas.com-zoom .fv-nota { position: sticky; left: 0; inline-size: calc(100% / var(--zoom)); }
+.grupo-fixo { position: sticky; top: 0; z-index: 1; background: var(--pergaminho); padding: var(--e2) 0; border-bottom: 1px solid var(--regua); }
+.grupo-fixo .im-original { max-height: 8rem; margin: var(--e1) 0 0; }
+.grupo-fixo .controle-nota { margin: var(--e1) 0 0; }
 .folha { margin: 0 auto; }
 .folha .vazio { margin: 0; padding: var(--e5); text-align: center; color: var(--tinta-folha); }
 /* aviso de folha vazia por cima da página (a folha alta empurrava o aviso para fora da tela) */
@@ -319,8 +329,6 @@ dialog::backdrop { background: var(--sombra-cor); }
 .fv-faixa input { inline-size: 6rem; }
 .fv-tela { display: block; inline-size: 100%; block-size: auto; background: #d9d4c7; border: 1px solid var(--regua); cursor: crosshair; touch-action: none; }
 .fv-nota { margin: 0; }
-.fv-topo { display: flex; flex-wrap: wrap; align-items: center; gap: var(--e2); font-size: var(--t-pequeno); }
-.fv-original { block-size: 4.5rem; inline-size: auto; max-inline-size: 9rem; object-fit: contain; border: 1px solid var(--regua); background: #fff; }
 .fv-chave input { appearance: none; inline-size: 2rem; block-size: 1.1rem; margin: 0; border-radius: 1rem; background: var(--regua); position: relative; cursor: pointer; transition: background .15s; }
 .fv-chave input::before { content: ""; position: absolute; inset-block-start: .15rem; inset-inline-start: .15rem; inline-size: .8rem; block-size: .8rem; border-radius: 50%; background: #fff; transition: transform .15s; }
 .fv-chave input:checked { background: var(--rubrica); }
