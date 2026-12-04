@@ -11,6 +11,7 @@ import { migrarRegioes, recortarElementos } from '../imagem/selecao.js';
 import { criarVistaFoto } from './fotovista.js';
 import { corDaMistura, niveis } from '../imagem/cor.js';
 import { ret } from '../geo.js';
+import { caixaDaTinta } from '../imagem/raster.js';
 import * as pExportar from './exportar.js';
 import { montarSoPapel } from './texto.js';
 import * as trabalho from './trabalho.js';
@@ -324,9 +325,12 @@ export function criar() {
   const restaurarTons = () => { for (const k of TONS) gv()[k] = structuredClone(PADRAO_FOTO[k]); };
   async function abrirArquivo(f) {
     try {
-      const b = await createImageBitmap(f), k = Math.min(1, LADO_MAX / Math.max(b.width, b.height));
-      const cv = new OffscreenCanvas(Math.round(b.width * k), Math.round(b.height * k)), g = cv.getContext('2d');
-      g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height); g.drawImage(b, 0, 0, cv.width, cv.height); // transparente = papel
+      // corta a margem de papel ANTES de reduzir: a redução não gasta pixels no branco (linhas finas sobrevivem)
+      const b = await createImageBitmap(f), cheia = new OffscreenCanvas(b.width, b.height), gc = cheia.getContext('2d');
+      gc.drawImage(b, 0, 0);
+      const r = caixaDaTinta(gc.getImageData(0, 0, b.width, b.height).data, b.width, b.height), k = Math.min(1, LADO_MAX / Math.max(r.w, r.h));
+      const cv = new OffscreenCanvas(Math.round(r.w * k), Math.round(r.h * k)), g = cv.getContext('2d');
+      g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height); g.drawImage(b, r.x, r.y, r.w, r.h, 0, 0, cv.width, cv.height); // transparente = papel
       const blob = await cv.convertToBlob({ type: 'image/jpeg', quality: 0.92 });
       const url = await new Promise((ok) => { const r = new FileReader(); r.onload = () => ok(r.result); r.readAsDataURL(blob); });
       estado.img = { nome: f.name, url };
@@ -569,7 +573,9 @@ export function criar() {
     estado, sel, aoMudar: () => avisar(), separarFundo, canetas: () => CANETAS, girar,
     bitmap: () => (estado.img && bitmapDe === estado.img.url ? bitmap : (estado.img && (lendo ??= lerBitmap().then(() => { lendo = null; avisar(); }, () => { lendo = null; })), null)),
     fonte, prop: () => propDe(bitmap), plano: () => (bitmap && estado.img && bitmapDe === estado.img.url ? planoDe(bitmap) : null),
-    previa: () => previa, pedirPrevia, chavePrevia, ativo: () => els()[sel.ativo], novo: novoElemento,
+    // traço: a prévia ao vivo (~2 px/mm) picota a linha central e parece falha; a vista mostra a última conversão de verdade
+    previa: () => (estado.conv.modo !== 'traco' ? previa : resultado && planoFeito ? { resultado, largura: planoFeito.largura, chave: chaveAtual() === chaveFeita ? chavePrevia() : '' } : null),
+    pedirPrevia: () => { if (estado.conv.modo !== 'traco') pedirPrevia(); }, chavePrevia, ativo: () => els()[sel.ativo], novo: novoElemento,
   });
 
   return {

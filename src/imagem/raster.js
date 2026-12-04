@@ -1,6 +1,23 @@
 // Máscaras e traços em raster, usados pelos modos da oficina Imagem (cores, traço, foto). Puro, sem DOM.
 import { VAO } from '../geo.js';
 
+// retângulo do que não é papel (RGBA): pixel com algum canal < 80% do papel (90º percentil do mais claro), mais folga
+// de 1% do lado maior. Foto sem margem devolve a imagem toda. { x, y, w, h } em px
+export function caixaDaTinta(dados, w, h) {
+  const n = w * h, cla = new Uint8Array(Math.min(n, 20000));
+  for (let k = 0; k < cla.length; k++) { const i = 4 * Math.floor((k * n) / cla.length); cla[k] = Math.max(dados[i], dados[i + 1], dados[i + 2]); }
+  const lim = 0.8 * cla.sort()[Math.floor(cla.length * 0.9)];
+  let x0 = w, y0 = h, x1 = -1, y1 = -1;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = 4 * (y * w + x);
+    if (dados[i + 3] > 127 && Math.min(dados[i], dados[i + 1], dados[i + 2]) < lim) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  }
+  if (x1 < 0) return { x: 0, y: 0, w, h };
+  const m = Math.ceil(0.01 * Math.max(w, h));
+  x0 = Math.max(0, x0 - m); y0 = Math.max(0, y0 - m); x1 = Math.min(w - 1, x1 + m); y1 = Math.min(h - 1, y1 + m);
+  return { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 };
+}
+
 // dilatação (max) ou erosão (min) binária num quadrado de raio r, separável por somas acumuladas
 export function caixa(M, w, h, r, erode = false) {
   if (r <= 0) return M.slice();
