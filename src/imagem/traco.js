@@ -325,6 +325,9 @@ export function converterTraco(img, op, canetas, progresso = () => {}) {
   const fina = pg.length >= 50 && pg[pg.length >> 1] > 1.25 * t, gl = fina ? g : Infinity;
   // linhas finas e distintas: o antisserrilhado clareia a linha inteira, então aceita tinta mais clara
   const forte = fina ? Math.max(o.forte, 0.45) : o.forte, fraco = fina ? Math.max(o.fraco, 0.6) : o.fraco;
+  // e o desenho denso é feito de enfeites curtos, pontas agudas e linhas que o limiar parte:
+  // guarda traços de 0,5 mm, emenda até 0,8 mm e alisa só 0,2 mm (0,5 arredonda o serrilhado)
+  const minimo = fina ? Math.min(o.minimo, 0.5) : o.minimo, emenda = fina ? Math.max(o.emenda, 0.8) : o.emenda, alisa = fina ? Math.min(o.alisa, 0.2) : o.alisa;
   progresso(0.2);
 
   // um passe por cor: força dela, borrada, histerese, fecha entre as linhas vizinhas (até a folga g), limpa
@@ -340,8 +343,8 @@ export function converterTraco(img, op, canetas, progresso = () => {}) {
     for (let i = 0; i < n; i++) tinta[i] |= M[i];
     const esq = tirarDegraus(afinar(M, w, h), w, h);
     esqs.push(esq);
-    const linhas = caminhos(esq, w, h).map((c) => alisarMm(c.map(mm), o.alisa));
-    for (const t of emendarTracos(linhas, o.emenda).filter((t) => compr(t) >= o.minimo)) { tracos.push(t); tipos.push('linha'); ks.push(k); }
+    const linhas = caminhos(esq, w, h).map((c) => alisarMm(c.map(mm), alisa));
+    for (const t of emendarTracos(linhas, emenda).filter((t) => compr(t) >= minimo)) { tracos.push(t); tipos.push('linha'); ks.push(k); }
   });
   progresso(0.5);
   // passo entre linhas (mm) = 2g + grossura típica (2 × mediana da distância no esqueleto); se a caneta mais grossa encosta, avisa
