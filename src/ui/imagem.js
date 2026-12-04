@@ -39,8 +39,8 @@ const P = {
   foto: { chave: 'foto', nivel: 'basico', tipo: 'marca', rotulo: 'é uma foto',
     ajuda: 'Para fotos: borra um pouco antes de separar as cores e limpa mais as manchas. Desenhos e ilustrações ficam melhores desligado.' },
   pxmm: { chave: 'pxmm', nivel: 'avancado', tipo: 'opcao', rotulo: 'resolução', padrao: 4,
-    ajuda: 'Pontos por milímetro usados na conversão. Mais pontos pegam detalhe fino, mas demoram mais. No desenho a traço, sem escolha, vale a resolução da própria imagem (10 a 24 px/mm).',
-    opcoes: [3, 4, 6, 8, 10].map((v) => ({ valor: v, rotulo: `${v} px/mm` })) },
+    ajuda: 'Pontos por milímetro usados na conversão. Mais pontos pegam detalhe fino, mas demoram mais. Acima de 10 px/mm o ganho é pequeno (o limite é a ponta da caneta) e demora 2 a 3 vezes mais. No desenho a traço, sem escolha, vale a resolução da própria imagem (10 a 24 px/mm). Desenho grande fica no máximo em 6 Mpx.',
+    opcoes: [3, 4, 6, 8, 10, 12, 16].map((v) => ({ valor: v, rotulo: `${v} px/mm` })) },
   fundo: { chave: 'fundo', nivel: 'basico', tipo: 'marca', rotulo: 'fundo claro vira papel',
     ajuda: 'A cor mais clara da imagem (se for clara) fica sem hachura: o papel faz o papel dela. Desligue se o fundo tem uma cor que importa.' },
   mancha: { chave: 'mancha', nivel: 'basico', tipo: 'faixa', min: 0, max: 40, passo: 1, padrao: 4, unidade: 'mm²', rotulo: 'detalhe mínimo',
@@ -180,7 +180,7 @@ export function criar() {
   delete estado.conv.regioes;
 
   // ---- conversão no worker: só roda quando a pessoa clica em Converter ----
-  let worker = null, pedido = 0, chaveFeita = null, resultado = null, erro = null, calculando = false, progresso = 0, t0 = 0, pxFeito = 0;
+  let worker = null, pedido = 0, chaveFeita = null, resultado = null, erro = null, calculando = false, progresso = 0, t0 = 0, pxFeito = 0, pxmmFeito = 0;
   let bitmap = null, bitmapDe = null, lendo = null, avisar = () => {};
   const lerBitmap = async () => {
     if (bitmapDe !== estado.img.url) { bitmap = await createImageBitmap(await (await fetch(estado.img.url)).blob()); bitmapDe = estado.img.url; }
@@ -197,8 +197,9 @@ export function criar() {
   };
   const grade = (b, px) => { const pl = planoDe(b), l = pl?.largura ?? estado.conv.largura, a = l * propDe(b);
     // traço sem resolução escolhida: a da própria foto (sw/l), entre 10 e 24 px/mm (menos que 10 picota a linha central), reduzida se passar de 6 Mpx
-    const nativo = estado.conv.modo === 'traco' && estado.conv.pxmm == null && px == null;
-    const pxmm = nativo ? Math.min(Math.max(fonte(b).sw / l, 10), 24, Math.sqrt(6e6 / (l * a))) : (px ?? pxmmDe(estado.conv));
+    // escolhida também para em 6 Mpx: 16 px/mm a 270 mm passaria de 15 Mpx e estoura o worker
+    const nativo = estado.conv.modo === 'traco' && estado.conv.pxmm == null && px == null, teto = Math.sqrt(6e6 / (l * a));
+    const pxmm = nativo ? Math.min(Math.max(fonte(b).sw / l, 10), 24, teto) : (px ?? Math.min(pxmmDe(estado.conv), teto));
     return { pl, pxmm, l, w: Math.max(8, Math.round(l * pxmm)), h: Math.max(8, Math.round(a * pxmm)) }; };
   const chaveAtual = () => JSON.stringify([estado.img?.url.length, estado.img?.nome, estado.conv, estado.pagina, estado.perfil, CANETAS]);
   // imagem crua (recortada) no tamanho da conversão
@@ -227,7 +228,7 @@ export function criar() {
       const data = crua(b, w, h);
       if (id !== pedido) return;
       planoFeito = pl; propFeita = propDe(b);
-      pxFeito = w * h;
+      pxFeito = w * h; pxmmFeito = pxmm;
       worker ??= new Worker(new URL('../imagem/worker.js', import.meta.url), { type: 'module' });
       worker.onmessage = ({ data: m }) => {
         if (m.id !== pedido) return;
@@ -286,6 +287,7 @@ export function criar() {
     if (resultado && !calculando && chaveAtual() !== chaveFeita) avisos.unshift('Os ajustes mudaram: clique em Converter para a versão final (a vista Foto já mostra a prévia).');
     if (!resultado || !planoFeito) return doc([{ camadas: [] }], avisos);
     const paginas = distribuir(resultado.camadas, planoFeito, propFeita);
+    if (estado.conv.pxmm > pxmmFeito + 0.05) avisos.push(`Resolução reduzida de ${estado.conv.pxmm} para ${pxmmFeito.toFixed(1).replace('.', ',')} px/mm: o desenho passaria de 6 Mpx.`);
     if (paginas.length > 1) avisos.push(`${paginas.length} folhas (${planoFeito.nx}×${planoFeito.ny}), emenda seca: a página k é a folha k, da esquerda para a direita e de cima para baixo.`);
     return doc(paginas, avisos, planoFeito);
   }
