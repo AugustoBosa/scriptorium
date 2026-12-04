@@ -62,10 +62,11 @@ test('Básico na aba Personagens ainda mostra espaçamento', async ({ page }) =>
   await expect(v.locator('[data-chave="espacamento"]').first()).toBeVisible()
 })
 
-for (const [antiga, porPagina] of [['scroll', true], ['grimorio', false]]) {
-  test(`#${antiga} redireciona para #magias (uma por página: ${porPagina})`, async ({ page }) => {
-    await page.goto('index.html#' + antiga)
-    await page.waitForURL(/#magias$/)
-    await expect(page.locator('#painel .controle[data-chave="porPagina"] input')).toBeChecked({ checked: porPagina })
-  })
-}
+test('#bestiario: monstro em branco vira pergaminho sem sigilo', async ({ page }) => {
+  await page.goto('index.html#bestiario')
+  await page.locator('#painel summary', { hasText: /^Monstros$/ }).click()
+  await page.getByRole('button', { name: 'Monstro em branco' }).click()
+  await expect(page.locator('#previa svg path').first()).toBeAttached()
+  await expect(page.locator('#painel .controle[data-chave="sigilo"]')).toHaveCount(0)
+  await expect(page.locator('#painel summary', { hasText: 'Monstro na folha' })).toBeVisible()
+})

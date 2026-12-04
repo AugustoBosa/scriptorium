@@ -13,6 +13,7 @@ import { dePreset } from '../arcano/presets.js';
 import { EXEMPLOS } from '../materiais/exemplos.js';
 import { gerarAlfabeto } from '../arcano/alfabeto.js';
 import { magiaVazia } from '../magia.js';
+import { monstroVazio, blocos as blocosMonstro } from '../monstro.js';
 import { NEUTRA } from '../motor/mao.js';
 import { materiais } from './biblioteca.js';
 import { CLASSES, RACAS } from '../ficha/dnd.js';
@@ -20,6 +21,9 @@ import { el, NOMES_OFICINA, lerPersonagens, comecarPersonagem, INICIOS } from '.
 
 const MAGIA = { ...magiaVazia(), id: 'exemplo', nome: 'Bola de Fogo', nivel: 3, linhaNivel: 'Evocação de 3º nível', alcance: '45 m', comp: 'V, S, M',
   duracao: 'Instantânea', resumo: 'Uma explosão de chamas atinge uma esfera de 6 m de raio.', texto: 'Uma explosão de chamas atinge uma esfera de 6 m de raio.' };
+
+const MONSTRO = { ...monstroVazio(), id: 'exemplo-monstro', nome: 'Goblin', nd: '1/4', linhaTipo: 'Humanoide Pequeno (goblinoide), neutro e mau', ca: '15', pv: '7 (2d6)',
+  ataques: 'Cimitarra. Ataque corpo a corpo com arma: +4 para acertar, alcance 1,5 m, um alvo. Acerto: 5 (1d6 + 2) de dano cortante.' };
 
 // Cada material: rota, nome, descrição e a miniatura real feita pelo próprio compositor, com o texto de exemplo.
 // Miniatura da oficina Imagem: duas hachuras que se cruzam (a mistura) com contorno por cima.
@@ -40,6 +44,9 @@ const OFICINAS = [
   ['magias', 'Magias', 'Pergaminhos avulsos ou um grimório corrido.',
     (ctx) => comporGrimorio([MAGIA], { ...ctx, fontes: { ...ctx.fontes, arcano: gerarAlfabeto({ seed: 1, curva: 0.4, complexidade: 0.5 }) },
       maoArcana: { ...NEUTRA, base: [{ fonte: 'arcano', peso: 1 }], seed: 1 }, sigilos: {}, seed: 1 }, { papel: papel('A7'), tamanho: 3, completo: 'nao' })],
+  ['bestiario', 'Bestiário', 'Fichas de monstros em pergaminho ou num bestiário corrido.',
+    (ctx) => comporGrimorio([MONSTRO], { ...ctx, fontes: { ...ctx.fontes, arcano: gerarAlfabeto({ seed: 1, curva: 0.4, complexidade: 0.5 }) },
+      maoArcana: { ...NEUTRA, base: [{ fonte: 'arcano', peso: 1 }], seed: 1 }, sigilos: {}, seed: 1, blocos: blocosMonstro }, { papel: papel('A7'), tamanho: 3, completo: 'nao', sigilo: 0 })],
   ['simbolos', 'Símbolos', 'Seu sistema de escrita mágica: escola, nível e a magia viram sigilo.',
     (ctx) => comporChave([{ ...MAGIA, escola: 'V', mec: 'Res. DES · 8d6 fogo' }, { ...MAGIA, id: 'escudo', nome: 'Escudo', nivel: 1, escola: 'A', alcance: 'Pessoal', duracao: '1 rodada', mec: '' }], dePreset('colar'), ctx, { papel: papel('A7'), colunas: 2, tamanhoLegenda: 2 })],
   ['imagem', 'Imagem', 'Desenhos e fotos viram hachuras coloridas com as suas canetas.', miniImagem],

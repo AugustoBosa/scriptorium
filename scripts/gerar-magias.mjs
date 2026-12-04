@@ -14,7 +14,7 @@ if (existsSync(arqTrad)) {
   for (const linha of readFileSync(arqTrad, 'utf8').split(/\r?\n/)) {
     if (!linha.trim() || linha.startsWith('#')) continue;
     const [id, nome, ...resto] = linha.split('|');
-    trad[id] = { nome, resumo: resto.join('|') };
+    trad[id] = { nome, resumo: resto.join('|').replace(/−/g, '-') };
   }
 }
 
@@ -35,7 +35,7 @@ const magias = readdirSync(origem).filter((f) => f.endsWith('.json')).map((f) =>
   const id = f.slice(0, -5);
   const m = normalizar(JSON.parse(readFileSync(join(origem, f), 'utf8')), id, trad[id] ?? trad[id.replace(/-phb$/, '')]);
   const t = textos[id];
-  if (t) { m.texto = t.T.join('\n'); m.superior = t.S.join('\n'); m.textoPt = true; }
+  if (t) { m.texto = t.T.join('\n').replace(/−/g, '-'); m.superior = t.S.join('\n').replace(/−/g, '-'); m.textoPt = true; }
   return m;
 }).sort((a, b) => a.nome.localeCompare(b.nome, 'pt'));
 

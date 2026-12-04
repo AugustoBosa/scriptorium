@@ -28,11 +28,10 @@ import { montarColeta, comporDeColeta, coleta0 } from './letra.js';
 import * as trabalho from './trabalho.js';
 import { NOMES_OFICINA } from './util.js';
 
-const OFICINAS = { carta: 'escrita', livro: 'escrita', magias: 'grimorio', simbolos: 'simbolos', letra: 'coleta', imagem: 'imagem' };
-const ANTIGAS = { scroll: true, grimorio: false }; // rota antiga → porPagina em #magias
+const OFICINAS = { carta: 'escrita', livro: 'escrita', magias: 'grimorio', bestiario: 'bestiario', simbolos: 'simbolos', letra: 'coleta', imagem: 'imagem' };
 const PAGINAS = { inicio: montarInicio, personagens: montarPersonagens, biblioteca: montarBiblioteca, ficha: montarFicha };
 const NOMES = { inicio: 'Início', personagens: 'Personagens', biblioteca: 'Biblioteca', ficha: 'Criar personagem', ...NOMES_OFICINA };
-const VAZIO = { magias: 'Escolha uma magia na lista.', carta: 'Escreva o texto no painel Texto.', livro: 'Escreva o texto no painel Texto.', simbolos: 'Sem magias de amostra: importe um magias.json na oficina Magias.', letra: 'Nada para plotar.', imagem: 'Escolha uma imagem no painel Imagem e clique em Converter.' };
+const VAZIO = { magias: 'Escolha uma magia na lista.', bestiario: 'Escolha um monstro na lista.', carta: 'Escreva o texto no painel Texto.', livro: 'Escreva o texto no painel Texto.', simbolos: 'Sem magias de amostra: importe um magias.json na oficina Magias.', letra: 'Nada para plotar.', imagem: 'Escolha uma imagem no painel Imagem e clique em Converter.' };
 const COMPARTILHADAS = ['fontes', 'nomesFontes', 'personagem', 'perfilNome', 'perfil', 'otimizar', 'trajeto', 'mesa'];
 const $ = (id) => document.getElementById(id);
 
@@ -103,10 +102,10 @@ function criarColeta() {
   };
 }
 
-const FABRICAS = { escrita: criarEscrita, grimorio: criarGrimorio, simbolos: criarSimbolos, coleta: criarColeta, imagem: criarImagem };
+const FABRICAS = { escrita: criarEscrita, grimorio: () => criarGrimorio('magias'), bestiario: () => criarGrimorio('bestiario'), simbolos: criarSimbolos, coleta: criarColeta, imagem: criarImagem };
 const insts = {}; // nome → instância
 const vistas = new Map(); // instância → { detalhes, barra, atualizar: [] }
-let atual = null, fontesCarregadas = null, ticket = 0, vindoDePagina = false, porPaginaPedido = null, materialAberto = false;
+let atual = null, fontesCarregadas = null, ticket = 0, vindoDePagina = false, materialAberto = false;
 const paginasAtualizar = {}; // id → atualizar() da página, montada uma vez
 
 // Quem escreve este material: o personagem é escolhido no painel Personagem e editado na aba Personagens.
@@ -178,7 +177,7 @@ function renderizar() {
 
   const sem = (a) => !String(a).startsWith('tolerancia de limites');
   listar($('avisos'), [...r.avisos.filter(sem), ...(rB ? rB.avisos.filter(sem).map((a) => `B: ${a}`) : [])]);
-  if (inst.nome !== 'grimorio') trabalho.salvar(inst.nome, e); // o grimório salva o dele ao compor
+  if (!['grimorio', 'bestiario'].includes(inst.nome)) trabalho.salvar(inst.nome, e); // magias e bestiário salvam o deles ao compor
   const v = vistas.get(inst);
   v.atualizar.forEach((f) => f());
   v.atualizarBarra();
@@ -219,7 +218,6 @@ async function rotear() {
   if (!fontesCarregadas) return;
   const id = location.hash.slice(1), minha = ++ticket;
   if (id === 'sigilos') { location.replace('#simbolos'); return; } // oficina fundida em Símbolos (frases livres)
-  if (id in ANTIGAS) { porPaginaPedido = ANTIGAS[id]; location.replace('#magias'); return; }
   if (!OFICINAS[id] && !PAGINAS[id]) { location.replace('#inicio'); return; }
   const marcar = () => {
     const secao = ['letra', 'ficha'].includes(id) ? 'personagens' : id; // criar letra e ficha são parte de Personagens
@@ -243,7 +241,6 @@ async function rotear() {
   if (vindoDePagina) { try { pPersonagem.restaurar(inst.estado); } catch { /* mantém o personagem atual */ } vindoDePagina = false; }
   if (!atual) { inst.estado.fontes = fontesCarregadas; inst.estado.nomesFontes = FONTES; }
   inst.estado.oficina = id;
-  if (porPaginaPedido != null && inst.estado.cfg) { inst.estado.cfg.porPagina = porPaginaPedido; porPaginaPedido = null; }
   await inst.entrar(id);
   if (minha !== ticket) return;
   if (!vistas.has(inst)) montarVista(inst);

@@ -5,7 +5,7 @@ import { parseFonte } from '../src/fonte.js';
 import { NEUTRA } from '../src/motor/mao.js';
 import { normalizar } from '../src/magia.js';
 import { gerarAlfabeto } from '../src/arcano/alfabeto.js';
-import { paginasGrimorio, comporGrimorio, comporScroll } from '../src/materiais/scroll.js';
+import { paginasGrimorio, comporGrimorio } from '../src/materiais/scroll.js';
 import { validarDocumento, papel as folha } from '../src/materiais/documento.js';
 
 const raiz = new URL('../', import.meta.url);
@@ -57,8 +57,8 @@ test('rubrica false: sigilo em preta', () => {
   assert.deepEqual(validarDocumento(doc), []);
 });
 
-test('comporScroll: uma magia por página', () => {
-  const doc = comporScroll([bola, bola2], ctx, { papel: folha('A6'), porPagina: false });
+test('porPagina: uma magia por página', () => {
+  const doc = comporGrimorio([bola, bola2], ctx, { papel: folha('A6'), porPagina: true });
   assert.equal(doc.paginas.length, 2);
   assert.deepEqual(validarDocumento(doc), []);
 });

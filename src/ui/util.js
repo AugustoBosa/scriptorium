@@ -40,4 +40,4 @@ export const INICIOS = [
   ['branco', 'Em branco', 'Comece de uma mão neutra e ajuste tudo.'],
 ];
 
-export const NOMES_OFICINA = { carta: 'Carta', livro: 'Livro', magias: 'Magias', simbolos: 'Símbolos', letra: 'Minha letra', imagem: 'Imagem' };
+export const NOMES_OFICINA = { carta: 'Carta', livro: 'Livro', magias: 'Magias', bestiario: 'Bestiário', simbolos: 'Símbolos', letra: 'Minha letra', imagem: 'Imagem' };

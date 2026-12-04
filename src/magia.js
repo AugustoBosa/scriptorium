@@ -1,9 +1,9 @@
 // Converte uma magia no formato 5etools para a ficha em pt-BR usada pelo grimório.
 
 export const ESCOLAS = { A: 'Abjuração', C: 'Conjuração', D: 'Adivinhação', E: 'Encantamento', V: 'Evocação', I: 'Ilusão', N: 'Necromancia', T: 'Transmutação' };
-const ATRIBUTOS = { strength: 'FOR', dexterity: 'DES', constitution: 'CON', intelligence: 'INT', wisdom: 'SAB', charisma: 'CAR' };
-const DANOS = { acid: 'ácido', bludgeoning: 'concussão', cold: 'frio', fire: 'fogo', force: 'energia', lightning: 'elétrico', necrotic: 'necrótico', piercing: 'perfurante', poison: 'veneno', psychic: 'psíquico', radiant: 'radiante', slashing: 'cortante', thunder: 'trovão' };
-const CONDICOES = { blinded: 'cego', charmed: 'enfeitiçado', deafened: 'surdo', exhaustion: 'exaustão', frightened: 'amedrontado', grappled: 'agarrado', incapacitated: 'incapacitado', invisible: 'invisível', paralyzed: 'paralisado', petrified: 'petrificado', poisoned: 'envenenado', prone: 'caído', restrained: 'impedido', stunned: 'atordoado', unconscious: 'inconsciente' };
+export const ATRIBUTOS = { strength: 'FOR', dexterity: 'DES', constitution: 'CON', intelligence: 'INT', wisdom: 'SAB', charisma: 'CAR' };
+export const DANOS = { acid: 'ácido', bludgeoning: 'concussão', cold: 'frio', fire: 'fogo', force: 'energia', lightning: 'elétrico', necrotic: 'necrótico', piercing: 'perfurante', poison: 'veneno', psychic: 'psíquico', radiant: 'radiante', slashing: 'cortante', thunder: 'trovão' };
+export const CONDICOES = { blinded: 'cego', charmed: 'enfeitiçado', deafened: 'surdo', exhaustion: 'exaustão', frightened: 'amedrontado', grappled: 'agarrado', incapacitated: 'incapacitado', invisible: 'invisível', paralyzed: 'paralisado', petrified: 'petrificado', poisoned: 'envenenado', prone: 'caído', restrained: 'impedido', stunned: 'atordoado', unconscious: 'inconsciente' };
 const CLASSES = { Artificer: 'Artífice', Bard: 'Bardo', Cleric: 'Clérigo', Druid: 'Druida', Paladin: 'Paladino', Ranger: 'Patrulheiro', Sorcerer: 'Feiticeiro', Warlock: 'Bruxo', Wizard: 'Mago' };
 const UNIDADES = { round: ['rodada', 'rodadas'], minute: ['minuto', 'minutos'], hour: ['hora', 'horas'], day: ['dia', 'dias'], action: ['ação', 'ações'], bonus: ['ação bônus', 'ações bônus'], reaction: ['reação', 'reações'] };
 const FORMAS = { radius: 'raio', sphere: 'esfera', hemisphere: 'hemisfério', cone: 'cone', line: 'linha', cube: 'cubo' };
@@ -27,7 +27,7 @@ export function limpar(s) {
       return p[2] || p[0];
     });
   } while (s !== antes);
-  return s;
+  return s.replace(/−/g, '-'); // as fontes de traço não têm o sinal de menos
 }
 
 function paragrafos(entradas) {

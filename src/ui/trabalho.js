@@ -6,6 +6,7 @@ import { validar } from '../personagem.js';
 const CHAVES = {
   escrita: ['texto', 'exemplo', 'vistos', 'opcoes', 'carta', 'livro', 'colunasLivro', 'papelCfg', 'paginaNome'],
   grimorio: ['selecionadas', 'atual', 'papelCfg', 'cfg', 'estilo', 'simbolos'],
+  bestiario: ['selecionadas', 'atual', 'papelCfg', 'cfg', 'estilo', 'simbolos'],
   simbolos: ['amostra', 'frases', 'papelCfg', 'paginaNome'],
   coleta: ['col', 'papelCfg', 'paginaNome'],
   imagem: ['conv', 'img', 'papelCfg', 'paginaNome'],

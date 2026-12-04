@@ -23,10 +23,10 @@ export const CFG_PADRAO = {
 // ponytail: WeakSet por identidade em vez de reestruturar; vale enquanto os traços não forem copiados no caminho.
 const SIGILO = new WeakSet(), MOLDURA = new WeakSet();
 
-// ctx = { fontes (inclui 'arcano'), mao, maoArcana, sigilos: { id: traços desenhados à mão }, seed }
+// ctx = { fontes (inclui 'arcano'), mao, maoArcana, sigilos: { id: traços desenhados à mão }, seed, blocos? }
 // Devolve { pags: [traços por página], fim } começando em `topo` na primeira página.
 function comporMagia(m, ctx, cfg, pagina, topo, { tamanho, completo, sigilo: comSigilo }) {
-  const b = blocos(m, completo);
+  const b = (ctx.blocos ?? blocos)(m, completo); // o bestiário injeta os blocos do monstro
   const { margens } = pagina;
   const W = pagina.largura - margens.esq - margens.dir;
   const limite = pagina.altura - margens.base;
@@ -151,7 +151,6 @@ export function comporGrimorio(magias, ctx, cfg) {
     modos: r.modos,
   };
 }
-export const comporScroll = (magias, ctx, cfg) => comporGrimorio(magias, ctx, { ...cfg, porPagina: true });
 
 // Parâmetros editáveis. Prévia: papel (retângulo em mm) com o que o parâmetro desenha, ou a escrita de uma palavra.
 const ret = (l, a) => [[0, 0], [l, 0], [l, a], [0, a], [0, 0]];
